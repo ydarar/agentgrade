@@ -1,11 +1,14 @@
 {
   "name": "agentgrade",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Measure AI coding session efficiency from agent logs.",
   "type": "module",
-  "private": true,
+  "private": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "agentgrade": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -17,15 +20,39 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "engines": {
     "node": ">=20"
   },
+  "dependencies": {
+    "commander": "^12.1.0"
+  },
   "devDependencies": {
     "@types/node": "^20.11.30",
+    "@vitest/coverage-v8": "^1.6.1",
     "typescript": "^5.5.4",
     "vitest": "^1.6.0"
-  }
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ai",
+    "agent",
+    "analysis",
+    "developer-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentgrade/agentgrade.git"
+  },
+  "bugs": {
+    "url": "https://github.com/agentgrade/agentgrade/issues"
+  },
+  "homepage": "https://github.com/agentgrade/agentgrade#readme"
 }

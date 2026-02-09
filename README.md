@@ -1,50 +1,75 @@
 # agentgrade
 
-Agentgrade answers one question: **"Was that AI coding session actually good?"**
+Measure AI coding session efficiency from local agent logs.
 
-It reads JSONL session logs from AI coding agents, detects waste and scope drift, and produces an efficiency grade with an actionable narrative.
+Agentgrade parses session transcripts, detects waste patterns, scores execution quality (A-F), and emits structured analysis for hooks and downstream tooling.
 
-## Day 1 Scope
+## Install
 
-**Goal:** Build the JSONL parser + efficiency analyzer core that everything else depends on.
+CLI:
 
-**In scope**
-- Universal JSONL parsing for Claude Code + OpenClaw
-- Normalized event stream
-- Waste detection + scope drift analysis
-- Scoring system (A–F) with weighted components
-- Template narrative generator (no LLM calls)
-- Demo mode with a hardcoded bad session
+```bash
+npm install -g agentgrade
+```
 
-**Out of scope (Day 1)**
-- CLI commands or install hooks
-- HTML report or dashboard UI
-- Team analytics or hosted services
+Package:
 
-## Project Structure
+```bash
+npm install agentgrade
+```
 
-- `src/` core modules
-- `tests/` unit tests and fixtures
+## CLI Usage
 
-## Getting Started
+Install the Claude SessionEnd hook (explicit and idempotent):
+
+```bash
+agentgrade init
+```
+
+Remove agentgrade hook entries:
+
+```bash
+agentgrade uninstall
+```
+
+## Library Usage
+
+```ts
+import { parseSession, analyzeSession } from "agentgrade";
+
+const parsed = await parseSession({
+  path: "/absolute/path/to/session.jsonl",
+  format: "claude-code"
+});
+
+const analysis = analyzeSession(parsed);
+console.log(analysis.scores.grade);
+console.log(analysis.waste.wastePercentage);
+```
+
+## Development
 
 ```bash
 npm install
-```
-
-Build and typecheck:
-
-```bash
-npm run build
 npm run typecheck
+npm test
+npm run test:coverage
+npm run build
 ```
 
-Run tests:
+## CI
+
+GitHub Actions workflow: `.github/workflows/ci.yml`
+
+- core: install, typecheck, tests, build
+- workbench: optional build/typecheck job when `apps/workbench/package.json` exists
+
+## Publishing
 
 ```bash
+npm run typecheck
 npm test
+npm run build
+npm pack --dry-run
+npm publish --access public
 ```
-
-## Notes
-
-This repository is currently a scaffold. The public APIs are placeholders and will be implemented in the next milestone.
