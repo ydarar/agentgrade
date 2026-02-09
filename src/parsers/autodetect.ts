@@ -1,15 +1,53 @@
-import type { NormalizedEvent, ParseInput } from "../types/index.js";
+import type { ParseInput, ParsedSession } from "../types/index.js";
 import { parseClaudeSession } from "./claude.js";
 import { parseOpenClawSession } from "./openclaw.js";
 
-export function parseSessionAuto(input: ParseInput): NormalizedEvent[] {
-  if ("format" in input && input.format === "openclaw") {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function looksLikeOpenClawContent(contents: string): boolean {
+  const lines = contents.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) {
+      continue;
+    }
+
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (!isObject(parsed)) {
+        continue;
+      }
+      return parsed.event === "assistant_message" || parsed.event === "user_message";
+    } catch {
+      continue;
+    }
+  }
+
+  return /"event"\s*:\s*"(assistant_message|user_message)"/.test(contents);
+}
+
+function guessFormat(input: ParseInput): "claude-code" | "openclaw" {
+  if ("format" in input && input.format) {
+    if (input.format === "openclaw") {
+      return "openclaw";
+    }
+    return "claude-code";
+  }
+  if ("path" in input && input.path.toLowerCase().includes("openclaw")) {
+    return "openclaw";
+  }
+  if ("contents" in input && looksLikeOpenClawContent(input.contents)) {
+    return "openclaw";
+  }
+  return "claude-code";
+}
+
+export async function parseSessionAuto(input: ParseInput): Promise<ParsedSession> {
+  const format = guessFormat(input);
+  if (format === "openclaw") {
     return parseOpenClawSession(input);
   }
-
-  if ("format" in input && input.format === "claude") {
-    return parseClaudeSession(input);
-  }
-
   return parseClaudeSession(input);
 }

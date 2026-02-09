@@ -1,46 +1,26 @@
 export * from "./types/index.js";
+export {
+  buildSessionEndHookCommand,
+  getDefaultClaudeSettingsPath,
+  installSessionEndHook,
+  uninstallSessionEndHook
+} from "./hooks/init.js";
+export { runSessionEndHook } from "./hooks/runner.js";
+export { generateDeepNarrative } from "./analyzers/index.js";
+export { buildSetupSnapshot } from "./setup/index.js";
+export { encodeProjectPath, findSessions } from "./parsers/index.js";
 
-import type { AnalysisResult, NarrativeResult, NormalizedEvent, ParseInput, ScoreResult } from "./types/index.js";
-import { parseSessionAuto } from "./parsers/index.js";
-import {
-  detectCircularEdits,
-  detectCommandRetries,
-  detectErrors,
-  detectRedundantFileReads
-} from "./detectors/index.js";
-import { analyzeScope } from "./scope/index.js";
-import { scoreAnalysis } from "./scoring/index.js";
-import { generateNarrativeFromAnalysis } from "./narrative/index.js";
+import { analyzeParsedSession } from "./analyzers/index.js";
 import { getDemoResult } from "./demo/index.js";
+import { parseSessionAuto } from "./parsers/index.js";
+import type { AnalysisContext, ParseInput, ParsedSession, SessionAnalysisResult } from "./types/index.js";
 
-export function parseSession(input: ParseInput): NormalizedEvent[] {
+export async function parseSession(input: ParseInput): Promise<ParsedSession> {
   return parseSessionAuto(input);
 }
 
-export function analyzeSession(events: NormalizedEvent[]): AnalysisResult {
-  const waste = [
-    ...detectRedundantFileReads(events),
-    ...detectCircularEdits(events)
-  ];
-  const retries = detectCommandRetries(events);
-  const errors = detectErrors(events);
-  const scope = analyzeScope(events);
-
-  return {
-    waste,
-    scope: scope.outsideFiles,
-    retries,
-    errors,
-    sensitive: scope.sensitiveAccess
-  };
-}
-
-export function scoreSession(analysis: AnalysisResult): ScoreResult {
-  return scoreAnalysis(analysis);
-}
-
-export function generateNarrative(analysis: AnalysisResult): NarrativeResult {
-  return generateNarrativeFromAnalysis(analysis);
+export function analyzeSession(parsed: ParsedSession, context: AnalysisContext = {}): SessionAnalysisResult {
+  return analyzeParsedSession(parsed, context);
 }
 
 export function runDemo() {

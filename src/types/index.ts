@@ -1,7 +1,45 @@
-export type { AnalysisResult } from "./analysis.js";
-export type { DemoResult } from "./demo.js";
-export type { DetectorFinding, DetectorSeverity } from "./detectors.js";
-export type { NormalizedEvent, NormalizedEventType } from "./events.js";
+export type {
+  ActionCategory,
+  AnalysisContext,
+  AnalysisSummary,
+  BaselineDelta,
+  BaselineSessionSummary,
+  DemoResult,
+  Diagnosis,
+  DiagnosisSeverity,
+  EvidenceRecord,
+  ProjectBaseline,
+  RankedAction,
+  RetryAnalysis,
+  RetrySequence,
+  ScopeAnalysis,
+  SensitiveAccess,
+  SessionAnalysisResult,
+  SetupSnapshot,
+  ToolHeatmap,
+  ToolHeatmapEntry,
+  WasteAnalysis
+} from "./analysis.js";
+export type { IssueSeverity, WasteIssue } from "./detectors.js";
+export type {
+  AssistantMessageEvent,
+  SessionEvent,
+  SessionEventBase,
+  SessionEventType,
+  SessionRole,
+  ThinkingEvent,
+  ToolCallEvent,
+  ToolResultEvent,
+  UserMessageEvent
+} from "./events.js";
 export type { NarrativeResult } from "./narrative.js";
-export type { ParseInput, SessionFormat } from "./parser.js";
-export type { LetterGrade, ScoreResult } from "./score.js";
+export type {
+  ParseInput,
+  ParseStats,
+  ParsedSession,
+  SessionFileInfo,
+  SessionFormat,
+  SessionMetadata,
+  SessionTokens
+} from "./parser.js";
+export type { LetterGrade, ScoreComponents, ScoreResult, ScoreWeights } from "./score.js";

@@ -1,18 +1,21 @@
 export type LetterGrade = "A" | "B" | "C" | "D" | "F";
 
-export interface ScoreResult {
-  score: number;
+export interface ScoreWeights {
+  waste: number;
+  scope: number;
+  retry: number;
+  efficiency: number;
+}
+
+export interface ScoreComponents {
+  waste: number;
+  scope: number;
+  retry: number;
+  efficiency: number;
+}
+
+export interface ScoreResult extends ScoreComponents {
+  overall: number;
   grade: LetterGrade;
-  components: {
-    waste: number;
-    scope: number;
-    retries: number;
-    efficiency: number;
-  };
-  weights: {
-    waste: number;
-    scope: number;
-    retries: number;
-    efficiency: number;
-  };
+  weights: ScoreWeights;
 }

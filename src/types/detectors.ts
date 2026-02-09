@@ -1,8 +1,10 @@
-export type DetectorSeverity = "low" | "medium" | "high" | "critical";
+export type IssueSeverity = "info" | "warning" | "critical";
 
-export interface DetectorFinding {
-  id: string;
-  severity: DetectorSeverity;
-  message: string;
-  evidence?: Record<string, unknown>;
+export interface WasteIssue {
+  type: "redundant_reads" | "command_retries" | "circular_edits" | "tool_errors";
+  severity: IssueSeverity;
+  detail: string;
+  wastedCalls: number;
+  occurrences: number;
+  evidenceRefs: number[];
 }
