@@ -217,4 +217,13 @@ describe("hook init", () => {
     expect(written.hooks?.SessionEnd?.[0]?.hooks).toHaveLength(1);
     expect(written.hooks?.SessionEnd?.[0]?.hooks?.[0]?.command).toBe("echo keep");
   });
+
+  it("throws a clear error when settings.json is malformed", async () => {
+    const root = await makeTempDir("agentgrade-hook-malformed-");
+    const configPath = path.join(root, "settings.json");
+    await writeFile(configPath, "{invalid-json", "utf8");
+
+    await expect(installSessionEndHook({ configPath })).rejects.toThrow(`Invalid JSON in ${configPath}`);
+    await expect(uninstallSessionEndHook({ configPath })).rejects.toThrow(`Invalid JSON in ${configPath}`);
+  });
 });

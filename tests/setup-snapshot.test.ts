@@ -109,4 +109,52 @@ describe("setup snapshot", () => {
       process.env.HOME = originalHome;
     }
   });
+
+  it("parses JSONC MCP files and tolerates malformed settings JSON", async () => {
+    const originalHome = process.env.HOME;
+    const fakeHome = await makeTempDir("agentgrade-home-");
+    const projectPath = await makeTempDir("agentgrade-project-");
+
+    try {
+      process.env.HOME = fakeHome;
+      await mkdir(path.join(fakeHome, ".claude"), { recursive: true });
+      await writeFile(path.join(fakeHome, ".claude", "settings.json"), "{invalid-json", "utf8");
+
+      await mkdir(path.join(projectPath, ".claude"), { recursive: true });
+      await writeFile(
+        path.join(projectPath, ".claude", "mcp.jsonc"),
+        [
+          "{",
+          "  // local tools",
+          "  \"servers\": {",
+          "    \"local\": {",
+          "      \"tools\": [\"Read\", \"Edit\",],",
+          "    },",
+          "  },",
+          "}"
+        ].join("\n"),
+        "utf8"
+      );
+
+      vi.resetModules();
+      vi.doMock("node:os", () => ({
+        default: {
+          homedir: () => fakeHome
+        }
+      }));
+
+      const { buildSetupSnapshot } = await import("../src/setup/snapshot.js");
+      const snapshot = await buildSetupSnapshot(projectPath);
+
+      expect(snapshot.hooks.exists).toBe(true);
+      expect(snapshot.hooks.totalHookCommands).toBe(0);
+      expect(snapshot.hooks.hasSessionEndHook).toBe(false);
+      expect(snapshot.mcp.exists).toBe(true);
+      expect(snapshot.mcp.servers).toEqual(["local"]);
+      expect(snapshot.mcp.toolCount).toBe(2);
+    } finally {
+      vi.doUnmock("node:os");
+      process.env.HOME = originalHome;
+    }
+  });
 });

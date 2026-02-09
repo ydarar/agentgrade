@@ -23,9 +23,79 @@ function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function stripJsonComments(content: string): string {
+  let result = "";
+  let inString = false;
+  let isEscaped = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let index = 0; index < content.length; index += 1) {
+    const char = content[index];
+    const next = content[index + 1];
+
+    if (inLineComment) {
+      if (char === "\n") {
+        inLineComment = false;
+        result += char;
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (char === "*" && next === "/") {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      result += char;
+      if (isEscaped) {
+        isEscaped = false;
+      } else if (char === "\\") {
+        isEscaped = true;
+      } else if (char === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === "/" && next === "/") {
+      inLineComment = true;
+      index += 1;
+      continue;
+    }
+
+    if (char === "/" && next === "*") {
+      inBlockComment = true;
+      index += 1;
+      continue;
+    }
+
+    if (char === "\"") {
+      inString = true;
+    }
+
+    result += char;
+  }
+
+  return result;
+}
+
+function stripTrailingCommas(content: string): string {
+  return content.replace(/,\s*([}\]])/g, "$1");
+}
+
 function parseJson(content: string): unknown | null {
+  const normalized = stripTrailingCommas(stripJsonComments(content)).trim();
+  if (normalized.length === 0) {
+    return null;
+  }
+
   try {
-    return JSON.parse(content) as unknown;
+    return JSON.parse(normalized) as unknown;
   } catch {
     return null;
   }
