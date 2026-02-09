@@ -12,6 +12,8 @@ interface SessionEndPayload {
   transcript_path?: unknown;
 }
 
+type HookExecutionStage = "resolve" | "parse" | "analyze" | "write";
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -48,7 +50,10 @@ function pickSessionId(payload: SessionEndPayload | null): string | null {
 async function resolveTranscriptPath(payload: SessionEndPayload | null, cwd: string): Promise<string | null> {
   const explicit = payload ? asString(payload.transcript_path) : null;
   if (explicit) {
-    return explicit;
+    if (path.isAbsolute(explicit)) {
+      return explicit;
+    }
+    return path.resolve(cwd, explicit);
   }
 
   const requestedSessionId = pickSessionId(payload);
@@ -132,6 +137,16 @@ async function writeJson(filePath: string, value: unknown): Promise<void> {
   await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
+function formatHookError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/\s+/g, " ").trim();
+}
+
+async function appendHookEvent(hookEventsPath: string, event: Record<string, unknown>): Promise<void> {
+  await mkdir(path.dirname(hookEventsPath), { recursive: true });
+  await appendFile(hookEventsPath, `${JSON.stringify(event)}\n`, "utf8");
+}
+
 export async function runSessionEndHook(rawInput?: string): Promise<void> {
   const source = rawInput ?? (await readStdin());
   let payload: SessionEndPayload | null = null;
@@ -153,62 +168,64 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
   const hookTimestamp = new Date().toISOString();
 
   if (!transcriptPath) {
-    await mkdir(path.dirname(hookEventsPath), { recursive: true });
-    await appendFile(
-      hookEventsPath,
-      `${JSON.stringify({
-        event: "SessionEnd",
-        timestamp: hookTimestamp,
-        cwd,
-        sessionId: sessionIdFromPayload,
-        transcriptPath: null,
-        status: "skipped",
-        reason: "transcript_not_found"
-      })}\n`,
-      "utf8"
-    );
+    await appendHookEvent(hookEventsPath, {
+      event: "SessionEnd",
+      timestamp: hookTimestamp,
+      cwd,
+      sessionId: sessionIdFromPayload,
+      transcriptPath: null,
+      status: "skipped",
+      reason: "transcript_not_found"
+    });
     return;
   }
 
-  const parsedSession = await parseClaudeSession({
-    path: transcriptPath,
-    format: "claude-code"
-  });
+  let stage: HookExecutionStage = "resolve";
+  let resolvedSessionId = sessionIdFromPayload;
+  let sessionAnalysisPath: string | null = null;
+  let baselinePath: string | null = null;
 
-  const effectiveProjectPath = parsedSession.metadata.cwd ?? cwd;
-  const setupSnapshot = await buildSetupSnapshot(effectiveProjectPath);
-  const baselineDir = path.join(outputRoot, "projects");
-  const projectId = projectKey(effectiveProjectPath);
-  const baselinePath = path.join(baselineDir, `${projectId}.baseline.json`);
-  const baseline = await readBaseline(baselinePath);
+  try {
+    stage = "parse";
+    const parsedSession = await parseClaudeSession({
+      path: transcriptPath,
+      format: "claude-code"
+    });
 
-  const analysis = analyzeParsedSession(parsedSession, {
-    setupSnapshot,
-    baseline
-  });
+    stage = "analyze";
+    const effectiveProjectPath = parsedSession.metadata.cwd ?? cwd;
+    const setupSnapshot = await buildSetupSnapshot(effectiveProjectPath);
+    const baselineDir = path.join(outputRoot, "projects");
+    const projectId = projectKey(effectiveProjectPath);
+    baselinePath = path.join(baselineDir, `${projectId}.baseline.json`);
+    const baseline = await readBaseline(baselinePath);
 
-  const resolvedSessionId =
-    parsedSession.metadata.sessionId ?? sessionIdFromPayload ?? `session-${Date.now().toString(36)}`;
-  const sessionAnalysisPath = path.join(outputRoot, "sessions", `${resolvedSessionId}.analysis.json`);
-  await writeJson(sessionAnalysisPath, analysis);
+    const analysis = analyzeParsedSession(parsedSession, {
+      setupSnapshot,
+      baseline
+    });
 
-  const nextSummary: BaselineSessionSummary = {
-    sessionId: resolvedSessionId,
-    endedAt: parsedSession.endTime ?? hookTimestamp,
-    overallScore: analysis.scores.overall,
-    wastePercentage: analysis.waste.wastePercentage,
-    retryRate: analysis.retries.retryRate,
-    outOfScopeCount: analysis.scope.outOfScopeFiles.length,
-    sensitiveCount: analysis.scope.sensitiveAccess.length,
-    totalToolCalls: analysis.summary.totalToolCalls
-  };
-  const updatedBaseline = updateBaselineSessions(baseline, nextSummary, projectId);
-  await writeJson(baselinePath, updatedBaseline);
+    resolvedSessionId =
+      parsedSession.metadata.sessionId ?? sessionIdFromPayload ?? `session-${Date.now().toString(36)}`;
+    sessionAnalysisPath = path.join(outputRoot, "sessions", `${resolvedSessionId}.analysis.json`);
 
-  await mkdir(path.dirname(hookEventsPath), { recursive: true });
-  await appendFile(
-    hookEventsPath,
-    `${JSON.stringify({
+    stage = "write";
+    await writeJson(sessionAnalysisPath, analysis);
+
+    const nextSummary: BaselineSessionSummary = {
+      sessionId: resolvedSessionId,
+      endedAt: parsedSession.endTime ?? hookTimestamp,
+      overallScore: analysis.scores.overall,
+      wastePercentage: analysis.waste.wastePercentage,
+      retryRate: analysis.retries.retryRate,
+      outOfScopeCount: analysis.scope.outOfScopeFiles.length,
+      sensitiveCount: analysis.scope.sensitiveAccess.length,
+      totalToolCalls: analysis.summary.totalToolCalls
+    };
+    const updatedBaseline = updateBaselineSessions(baseline, nextSummary, projectId);
+    await writeJson(baselinePath, updatedBaseline);
+
+    await appendHookEvent(hookEventsPath, {
       event: "SessionEnd",
       timestamp: hookTimestamp,
       cwd,
@@ -217,7 +234,23 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
       status: "analyzed",
       analysisPath: sessionAnalysisPath,
       baselinePath
-    })}\n`,
-    "utf8"
-  );
+    });
+  } catch (error) {
+    try {
+      await appendHookEvent(hookEventsPath, {
+        event: "SessionEnd",
+        timestamp: hookTimestamp,
+        cwd,
+        sessionId: resolvedSessionId,
+        transcriptPath,
+        status: "failed",
+        stage,
+        error: formatHookError(error),
+        analysisPath: sessionAnalysisPath,
+        baselinePath
+      });
+    } catch {
+      // Hooks must stay non-blocking even if diagnostics cannot be persisted.
+    }
+  }
 }

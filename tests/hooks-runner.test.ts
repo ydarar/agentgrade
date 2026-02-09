@@ -127,4 +127,63 @@ describe("session-end hook runner", () => {
     const statuses = lines.map((line) => (JSON.parse(line) as { status?: string }).status);
     expect(statuses.filter((status) => status === "analyzed").length).toBeGreaterThanOrEqual(2);
   });
+
+  it("resolves relative transcript paths against cwd", async () => {
+    const cwd = await makeTempDir("agentgrade-hook-relative-");
+    const transcriptPath = path.join(cwd, "relative-session.jsonl");
+    const transcript = [
+      JSON.stringify({
+        uuid: "rel-1",
+        sessionId: "sess-relative",
+        cwd,
+        version: "1.0.38",
+        type: "user",
+        timestamp: "2026-02-09T12:00:00.000Z",
+        message: { role: "user", content: "Add health check endpoint" }
+      })
+    ].join("\n");
+    await writeFile(transcriptPath, `${transcript}\n`, "utf8");
+
+    await runSessionEndHook(
+      JSON.stringify({
+        cwd,
+        session_id: "sess-relative",
+        transcript_path: "relative-session.jsonl"
+      })
+    );
+
+    const analysisPath = path.join(cwd, ".agentgrade", "sessions", "sess-relative.analysis.json");
+    const analysis = (await readJson(analysisPath)) as Record<string, unknown>;
+    expect(analysis.summary).toBeDefined();
+
+    const hookEventsPath = path.join(cwd, ".agentgrade", "hook-events.jsonl");
+    const lines = (await readFile(hookEventsPath, "utf8")).trim().split("\n");
+    const event = JSON.parse(lines[lines.length - 1] ?? "{}") as Record<string, unknown>;
+    expect(event.status).toBe("analyzed");
+  });
+
+  it("records failed events when transcript parsing fails", async () => {
+    const cwd = await makeTempDir("agentgrade-hook-failed-");
+    const missingTranscriptPath = path.join(cwd, "missing-session.jsonl");
+
+    await expect(
+      runSessionEndHook(
+        JSON.stringify({
+          cwd,
+          session_id: "sess-failed",
+          transcript_path: missingTranscriptPath
+        })
+      )
+    ).resolves.toBeUndefined();
+
+    const hookEventsPath = path.join(cwd, ".agentgrade", "hook-events.jsonl");
+    const lines = (await readFile(hookEventsPath, "utf8")).trim().split("\n");
+    const event = JSON.parse(lines[lines.length - 1] ?? "{}") as Record<string, unknown>;
+
+    expect(event.status).toBe("failed");
+    expect(event.stage).toBe("parse");
+    expect(event.sessionId).toBe("sess-failed");
+    expect(event.transcriptPath).toBe(missingTranscriptPath);
+    expect(typeof event.error).toBe("string");
+  });
 });
