@@ -271,8 +271,34 @@ function addRoleTextEvent(
   });
 }
 
-function toProjectLabel(encoded: string): string {
-  return encoded.replaceAll("-", "/");
+async function inferProjectPathFromSessionFile(filePath: string, fallback: string): Promise<string> {
+  try {
+    const contents = await readFile(filePath, "utf8");
+    const lines = contents.split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmed) as unknown;
+      } catch {
+        continue;
+      }
+      if (!isObject(parsed)) {
+        continue;
+      }
+      const cwd = asString(parsed.cwd);
+      if (cwd) {
+        return path.resolve(cwd);
+      }
+      break;
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
 }
 
 export async function findSessions(projectPath?: string): Promise<SessionFileInfo[]> {
@@ -307,10 +333,14 @@ export async function findSessions(projectPath?: string): Promise<SessionFileInf
       const fullPath = path.join(projectRoot, entry);
       try {
         const fileStat = await stat(fullPath);
+        const project =
+          projectPath !== undefined
+            ? path.resolve(projectPath)
+            : await inferProjectPathFromSessionFile(fullPath, projectDir);
         sessions.push({
           path: fullPath,
           sessionId: entry.replace(/\.jsonl$/i, ""),
-          project: projectPath ? path.resolve(projectPath) : toProjectLabel(projectDir),
+          project,
           modifiedAt: fileStat.mtime.toISOString(),
           size: fileStat.size
         });
