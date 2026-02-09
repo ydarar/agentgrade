@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "agentgrade": "./dist/cli.js"
+    "agentgrade": "dist/cli.js"
   },
   "exports": {
     ".": {
