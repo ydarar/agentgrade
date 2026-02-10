@@ -1,6 +1,14 @@
 # agentgrade workbench
 
-Optional Next.js UI for viewing agentgrade analysis outputs and optimization loops.
+Standalone visualization package for viewing local agentgrade analysis outputs and optimization loops.
+
+This package is visualization-only. Runtime control-plane commands remain in the `agentgrade` CLI.
+
+## Install
+
+```bash
+npm install -g @agentgrade/workbench
+```
 
 ## Run
 

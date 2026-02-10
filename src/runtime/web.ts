@@ -1,8 +1,19 @@
 import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LaunchWorkbenchOptions } from "../types/index.js";
+
+const requireFromHere = createRequire(import.meta.url);
+export const WORKBENCH_PACKAGE_NAMES = ["@agentgrade/workbench", "agentgrade-workbench"] as const;
+
+export interface ResolveWorkbenchPathOptions {
+  explicitPath?: string;
+  cwd?: string;
+  moduleUrl?: string;
+  packageJsonResolver?: (specifier: string, searchPaths: string[]) => string | null;
+}
 
 function normalizePort(value: number | undefined): number {
   if (typeof value !== "number" || !Number.isInteger(value)) {
@@ -31,35 +42,84 @@ function uniquePaths(paths: string[]): string[] {
   return [...new Set(paths.map((candidate) => path.resolve(candidate)))];
 }
 
-function findWorkbenchPathCandidates(explicitPath?: string): string[] {
-  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+function defaultPackageJsonResolver(specifier: string, searchPaths: string[]): string | null {
+  for (const basePath of searchPaths) {
+    try {
+      return requireFromHere.resolve(specifier, {
+        paths: [basePath]
+      });
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function findLocalWorkbenchPathCandidates(cwd: string, moduleDir: string): string[] {
   return uniquePaths(
     [
-      explicitPath,
-      path.join(process.cwd(), "apps", "workbench"),
-      path.join(process.cwd(), "..", "apps", "workbench"),
+      path.join(cwd, "apps", "workbench"),
+      path.join(cwd, "..", "apps", "workbench"),
       path.join(moduleDir, "..", "..", "apps", "workbench"),
       path.join(moduleDir, "..", "..", "..", "apps", "workbench")
-    ].filter((candidate): candidate is string => typeof candidate === "string" && candidate.length > 0)
+    ]
   );
 }
 
-async function resolveWorkbenchPath(explicitPath?: string): Promise<string> {
-  const candidates = findWorkbenchPathCandidates(explicitPath);
+async function hasPackageJson(directory: string): Promise<boolean> {
+  const packageJsonPath = path.join(directory, "package.json");
+  return pathExists(packageJsonPath);
+}
 
-  for (const candidate of candidates) {
-    const packageJsonPath = path.join(candidate, "package.json");
-    const exists = await pathExists(packageJsonPath);
-    if (exists) {
+function installedWorkbenchCandidate(
+  resolver: (specifier: string, searchPaths: string[]) => string | null,
+  searchPaths: string[]
+): string | null {
+  for (const packageName of WORKBENCH_PACKAGE_NAMES) {
+    const packageJsonPath = resolver(`${packageName}/package.json`, searchPaths);
+    if (!packageJsonPath) {
+      continue;
+    }
+    return path.dirname(packageJsonPath);
+  }
+  return null;
+}
+
+export async function resolveWorkbenchPath(options: ResolveWorkbenchPathOptions = {}): Promise<string> {
+  const cwd = path.resolve(options.cwd ?? process.cwd());
+  const moduleUrl = options.moduleUrl ?? import.meta.url;
+  const moduleDir = path.dirname(fileURLToPath(moduleUrl));
+  const explicitPath = options.explicitPath ?? process.env.AGENTGRADE_WORKBENCH_DIR;
+  const resolver = options.packageJsonResolver ?? defaultPackageJsonResolver;
+
+  if (explicitPath) {
+    const resolvedExplicitPath = path.resolve(explicitPath);
+    if (await hasPackageJson(resolvedExplicitPath)) {
+      return resolvedExplicitPath;
+    }
+    throw new Error(
+      [
+        `Workbench package not found at ${resolvedExplicitPath}.`,
+        "Ensure the path contains a workbench package.json."
+      ].join(" ")
+    );
+  }
+
+  const installedCandidate = installedWorkbenchCandidate(resolver, [cwd, moduleDir]);
+  if (installedCandidate && (await hasPackageJson(installedCandidate))) {
+    return installedCandidate;
+  }
+
+  for (const candidate of findLocalWorkbenchPathCandidates(cwd, moduleDir)) {
+    if (await hasPackageJson(candidate)) {
       return candidate;
     }
   }
 
   throw new Error(
     [
-      "Workbench app not found.",
-      "Expected a Next.js app directory with package.json (for example, apps/workbench).",
-      "Set AGENTGRADE_WORKBENCH_DIR or run from the repository root."
+      "Workbench package not found.",
+      "Install a dashboard package (for example, `npm install -g @agentgrade/workbench`) or set AGENTGRADE_WORKBENCH_DIR."
     ].join(" ")
   );
 }
@@ -122,8 +182,12 @@ async function ensureWorkbenchDependencies(workbenchPath: string): Promise<void>
   if (await pathExists(nextPath)) {
     return;
   }
-
-  await runForegroundCommand(npmCommand(), ["--prefix", workbenchPath, "install"]);
+  throw new Error(
+    [
+      `Workbench dependencies are missing in ${workbenchPath}.`,
+      `Run \`npm install --prefix ${workbenchPath}\` before launching the dashboard.`
+    ].join(" ")
+  );
 }
 
 function openBrowser(url: string): void {
@@ -160,7 +224,9 @@ export async function launchWorkbench(options: LaunchWorkbenchOptions = {}): Pro
   const useMockData = options.useMockData === true;
 
   const explicitWorkbenchPath = options.workbenchPath ?? process.env.AGENTGRADE_WORKBENCH_DIR;
-  const workbenchPath = await resolveWorkbenchPath(explicitWorkbenchPath);
+  const workbenchPath = await resolveWorkbenchPath({
+    explicitPath: explicitWorkbenchPath
+  });
 
   await ensureWorkbenchDependencies(workbenchPath);
 

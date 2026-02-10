@@ -1,14 +1,33 @@
 {
-  "name": "agentgrade-workbench",
+  "name": "@agentgrade/workbench",
   "version": "0.1.0",
-  "private": true,
+  "description": "Visualization dashboard for local agentgrade session analyses.",
   "type": "module",
+  "files": [
+    ".env.example",
+    "README.md",
+    "app",
+    "components",
+    "lib",
+    "types",
+    "next-env.d.ts",
+    "next.config.mjs",
+    "postcss.config.mjs",
+    "tailwind.config.ts",
+    "tsconfig.json"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "next typegen && tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "@radix-ui/react-tooltip": "^1.2.7",
