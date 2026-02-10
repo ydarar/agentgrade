@@ -2,7 +2,7 @@ export type Grade = "A" | "B" | "C" | "D" | "F";
 
 export type WasteIssueType = "redundant_reads" | "command_retries" | "circular_edits" | "tool_errors";
 
-export type IssueSeverity = "info" | "warning" | "critical";
+type IssueSeverity = "info" | "warning" | "critical";
 
 export interface RawAnalysisFile {
   schemaVersion?: number;
@@ -156,7 +156,7 @@ export interface ScopeSummary {
   alerts: Array<{ color: "sensitive" | "waste"; text: string }>;
 }
 
-export type EventTypeLabel = "tool" | "user" | "asst" | "think";
+type EventTypeLabel = "tool" | "user" | "asst" | "think";
 
 export interface SessionEventRow {
   id: number;
@@ -170,13 +170,13 @@ export interface SessionEventRow {
   isSensitive: boolean;
 }
 
-export interface HeatmapCell {
+interface HeatmapCell {
   minute: string;
   count: number;
   isWaste: boolean;
 }
 
-export interface HeatmapRow {
+interface HeatmapRow {
   tool: string;
   total: number;
   cells: HeatmapCell[];

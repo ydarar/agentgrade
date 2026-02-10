@@ -10,9 +10,12 @@ jobs:
     if: ${{ secrets.NPM_TOKEN != '' }}
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -24,20 +27,68 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install workbench dependencies
+        run: npm --prefix apps/workbench ci
+
+      - name: Verify lockstep versions and release tag
+        run: |
+          contracts_version="$(node -p "JSON.parse(require('node:fs').readFileSync('packages/contracts/package.json','utf8')).version")"
+          core_version="$(node -p "JSON.parse(require('node:fs').readFileSync('packages/core/package.json','utf8')).version")"
+          cli_version="$(node -p "JSON.parse(require('node:fs').readFileSync('packages/cli/package.json','utf8')).version")"
+          workbench_version="$(node -p "JSON.parse(require('node:fs').readFileSync('apps/workbench/package.json','utf8')).version")"
+
+          if [[ "${contracts_version}" != "${core_version}" || "${contracts_version}" != "${cli_version}" || "${contracts_version}" != "${workbench_version}" ]]; then
+            echo "::error::Package versions are not in lockstep: contracts=${contracts_version}, core=${core_version}, cli=${cli_version}, workbench=${workbench_version}"
+            exit 1
+          fi
+
+          expected_tag="v${contracts_version}"
+          if ! git tag --points-at HEAD | grep -qx "${expected_tag}"; then
+            echo "::error::Release tag ${expected_tag} is not present on HEAD."
+            exit 1
+          fi
+
+          echo "RELEASE_VERSION=${contracts_version}" >> "${GITHUB_ENV}"
+
+      - name: Verify versions are not already published
+        run: |
+          check_unpublished() {
+            local package_name="$1"
+            local package_version="$2"
+
+            if npm view "${package_name}@${package_version}" version >/dev/null 2>&1; then
+              echo "::error::${package_name}@${package_version} already exists on npm."
+              exit 1
+            fi
+          }
+
+          check_unpublished "@agentgrade/contracts" "${RELEASE_VERSION}"
+          check_unpublished "@agentgrade/core" "${RELEASE_VERSION}"
+          check_unpublished "agentgrade" "${RELEASE_VERSION}"
+          check_unpublished "@agentgrade/workbench" "${RELEASE_VERSION}"
+
       - name: Validate release
         run: npm run release:check
 
+      - name: Validate workbench release
+        run: npm --prefix apps/workbench run typecheck && npm --prefix apps/workbench run build
+
       - name: Publish contracts
-        run: npm publish --workspace packages/contracts --access public
+        run: npm publish --workspace packages/contracts --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish core
-        run: npm publish --workspace packages/core --access public
+        run: npm publish --workspace packages/core --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish cli
-        run: npm publish --workspace packages/cli --access public
+        run: npm publish --workspace packages/cli --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Publish workbench
+        run: npm publish --prefix apps/workbench --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

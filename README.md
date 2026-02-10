@@ -211,7 +211,7 @@ npm run build --workspace packages/cli
 
 ## Publishing (Workspace Packages)
 
-Publish from package workspaces, not from monorepo root:
+Publish from package workspaces, plus the workbench app package:
 
 ```bash
 npm run typecheck
@@ -220,7 +220,12 @@ npm run build
 npm publish --workspace packages/contracts --access public
 npm publish --workspace packages/core --access public
 npm publish --workspace packages/cli --access public
+npm --prefix apps/workbench run typecheck
+npm --prefix apps/workbench run build
+npm publish --prefix apps/workbench --access public
 ```
+
+GitHub Actions release publishing uses npm provenance and version/tag guardrails. See [Releasing](docs/RELEASING.md).
 
 ## Governance Docs
 
@@ -237,8 +242,10 @@ npm publish --workspace packages/cli --access public
 
 GitHub Actions workflow: `.github/workflows/ci.yml`
 
-- **core**: install, typecheck, tests (coverage gate), build
+- **core**: install, typecheck, tests (coverage gate), build, consumer package smoke test
 - **workbench**: optional typecheck/build when `apps/workbench` exists
+
+Security scanning workflow: `.github/workflows/codeql.yml` (CodeQL for JavaScript/TypeScript).
 
 ## License
 

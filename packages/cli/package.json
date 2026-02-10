@@ -2,6 +2,12 @@
   "name": "agentgrade",
   "version": "0.1.0",
   "description": "CLI and runtime orchestration for agentgrade.",
+  "keywords": [
+    "agentgrade",
+    "cli",
+    "ai",
+    "developer-tools"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -40,5 +46,14 @@
   "publishConfig": {
     "access": "public"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentgrade/agentgrade.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/agentgrade/agentgrade/issues"
+  },
+  "homepage": "https://github.com/agentgrade/agentgrade/tree/main/packages/cli#readme"
 }

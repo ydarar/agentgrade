@@ -2,6 +2,12 @@
   "name": "@agentgrade/core",
   "version": "0.1.0",
   "description": "Core parsing and analysis engine for agentgrade.",
+  "keywords": [
+    "agentgrade",
+    "analysis",
+    "ai",
+    "typescript"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,5 +33,14 @@
   "publishConfig": {
     "access": "public"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentgrade/agentgrade.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/agentgrade/agentgrade/issues"
+  },
+  "homepage": "https://github.com/agentgrade/agentgrade/tree/main/packages/core#readme"
 }

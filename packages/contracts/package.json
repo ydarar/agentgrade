@@ -2,6 +2,12 @@
   "name": "@agentgrade/contracts",
   "version": "0.1.0",
   "description": "Shared type contracts for agentgrade packages.",
+  "keywords": [
+    "agentgrade",
+    "contracts",
+    "typescript",
+    "ai"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,5 +30,14 @@
   "publishConfig": {
     "access": "public"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentgrade/agentgrade.git",
+    "directory": "packages/contracts"
+  },
+  "bugs": {
+    "url": "https://github.com/agentgrade/agentgrade/issues"
+  },
+  "homepage": "https://github.com/agentgrade/agentgrade/tree/main/packages/contracts#readme"
 }

@@ -1,6 +1,5 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { GRADE_ORDER, GRADE_COLOR_VAR } from "./constants";
 import type { Grade } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -17,10 +16,6 @@ export function toGrade(score: number): Grade {
   if (score >= 65) return "C";
   if (score >= 50) return "D";
   return "F";
-}
-
-export function gradeToColor(grade: Grade): string {
-  return GRADE_COLOR_VAR[grade];
 }
 
 export function average(values: number[]): number {
@@ -48,13 +43,4 @@ export function minutesToLabel(minutes: number): string {
 export function truncate(text: string, max = 60): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max - 1)}…`;
-}
-
-export function sortedGrades(scores: number[]): Grade[] {
-  return scores
-    .slice()
-    .sort((a, b) => b - a)
-    .map((score) => toGrade(score))
-    .filter((grade, index, arr) => arr.indexOf(grade) === index)
-    .sort((a, b) => GRADE_ORDER.indexOf(a) - GRADE_ORDER.indexOf(b));
 }

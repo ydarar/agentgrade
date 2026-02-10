@@ -1,7 +1,5 @@
 import type { Grade, WasteIssueType } from "./types";
 
-export const GRADE_ORDER: Grade[] = ["A", "B", "C", "D", "F"];
-
 export const GRADE_COLOR_VAR: Record<Grade, string> = {
   A: "var(--grade-a)",
   B: "var(--grade-b)",

@@ -12,9 +12,9 @@
     "typecheck": "npm run typecheck --workspace packages/contracts && npm run typecheck --workspace packages/core && npm run typecheck --workspace packages/cli",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "release:check": "npm run typecheck && npm test && npm run build",
-    "release:version": "npm version patch --workspace packages/contracts --workspace packages/core --workspace packages/cli",
-    "release:publish": "npm run release:check && npm publish --workspace packages/contracts --access public && npm publish --workspace packages/core --access public && npm publish --workspace packages/cli --access public"
+    "release:check": "npm run typecheck && npm test && npm run build && npm --prefix apps/workbench run typecheck && npm --prefix apps/workbench run build",
+    "release:version": "npm version patch --workspace packages/contracts --workspace packages/core --workspace packages/cli && npm version patch --prefix apps/workbench",
+    "release:publish": "npm run release:check && npm publish --workspace packages/contracts --access public && npm publish --workspace packages/core --access public && npm publish --workspace packages/cli --access public && npm publish --prefix apps/workbench --access public"
   },
   "engines": {
     "node": ">=20"

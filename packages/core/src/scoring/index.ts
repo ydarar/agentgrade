@@ -1,6 +1,6 @@
 import type { RetryAnalysis, ScoreResult, ScopeAnalysis, WasteAnalysis } from "../types/index.js";
 
-export const DEFAULT_WEIGHTS = {
+const DEFAULT_WEIGHTS = {
   waste: 0.35,
   scope: 0.25,
   retry: 0.2,

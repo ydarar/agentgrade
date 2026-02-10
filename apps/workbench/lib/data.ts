@@ -50,6 +50,13 @@ function uniq<T>(values: T[]): T[] {
   return [...new Set(values)];
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
 function envValue(name: string): string | null {
   const value = process.env[name];
   if (typeof value !== "string") {
@@ -163,13 +170,49 @@ async function readAnalysis(filePath: string): Promise<RawAnalysisFile | null> {
   try {
     const raw = await readFile(filePath, "utf8");
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object") {
+    if (!isAnalysisArtifact(parsed)) {
       return null;
     }
     return parsed as RawAnalysisFile;
   } catch {
     return null;
   }
+}
+
+function isAnalysisArtifact(value: unknown): value is RawAnalysisFile {
+  const root = asRecord(value);
+  if (!root) {
+    return false;
+  }
+
+  const summary = asRecord(root.summary);
+  const scores = asRecord(root.scores);
+  const waste = asRecord(root.waste);
+  const retries = asRecord(root.retries);
+
+  const hasSummarySignal =
+    summary !== null &&
+    (typeof summary.sessionId === "string" ||
+      typeof summary.totalToolCalls === "number" ||
+      typeof summary.estimatedCost === "number");
+
+  const hasScoreSignal =
+    scores !== null &&
+    (typeof scores.overall === "number" ||
+      scores.grade === "A" ||
+      scores.grade === "B" ||
+      scores.grade === "C" ||
+      scores.grade === "D" ||
+      scores.grade === "F");
+
+  const hasWasteSignal =
+    waste !== null &&
+    (typeof waste.wastePercentage === "number" || Array.isArray(waste.issues));
+
+  const hasRetrySignal = retries !== null && typeof retries.retryRate === "number";
+  const hasEvidence = Array.isArray(root.evidenceIndex);
+
+  return hasSummarySignal || hasScoreSignal || hasWasteSignal || hasRetrySignal || hasEvidence;
 }
 
 function compareByEndedAt(left: SessionViewModel, right: SessionViewModel): number {
@@ -384,12 +427,6 @@ function inferDurationMinutes(startedAt: string | null, endedAt: string | null, 
   return Math.round((endMs - startMs) / 60000);
 }
 
-function fileNameToBranch(filePath: string): string | null {
-  const base = path.basename(filePath);
-  if (!base.endsWith(".analysis.json")) return null;
-  return null;
-}
-
 function isFocusArea(value: unknown): value is SessionViewModel["optimizationLoop"]["focusArea"] {
   return value === "waste" || value === "retry" || value === "scope" || value === "setup";
 }
@@ -577,7 +614,7 @@ function toSessionView(input: RawAnalysisFile, sourcePath: string): SessionViewM
     startedLabel: formatAbsoluteDate(startedAt),
     relativeDate: formatRelativeDate(endedAt),
     taskDescription: truncate(userPrompt, 68),
-    branch: input.meta?.branch ?? fileNameToBranch(sourcePath),
+    branch: input.meta?.branch ?? null,
     directory: input.meta?.directory ?? input.setup?.projectPath ?? null,
     model: input.meta?.model ?? null,
     cost,
@@ -1156,9 +1193,4 @@ export async function loadWorkbenchData(): Promise<WorkbenchData> {
 export async function loadSession(id: string): Promise<SessionViewModel | null> {
   const sessions = await loadSessions();
   return sessions.find((session) => session.id === id) ?? null;
-}
-
-export async function loadSessionOrFirst(id: string): Promise<SessionViewModel | null> {
-  const sessions = await loadSessions();
-  return sessions.find((session) => session.id === id) ?? sessions[0] ?? null;
 }
