@@ -11,6 +11,7 @@ import {
   getDefaultClaudeSettingsPath,
   installSessionEndHook,
   launchWorkbench,
+  configureByokProject,
   runByok,
   runDoctor,
   runSessionEndHook,
@@ -26,6 +27,7 @@ const CLI_VERSION = typeof cliPackageJson.version === "string" ? cliPackageJson.
 
 interface InitCommandOptions {
   config?: string;
+  project?: string;
   yes?: boolean;
 }
 
@@ -63,6 +65,7 @@ interface CliDependencies {
   runSessionEndHook: typeof runSessionEndHook;
   getAgentgradeStatus: typeof getAgentgradeStatus;
   runDoctor: typeof runDoctor;
+  configureByokProject: typeof configureByokProject;
   runByok: typeof runByok;
   launchWorkbench: typeof launchWorkbench;
 }
@@ -75,6 +78,7 @@ const defaultDependencies: CliDependencies = {
   runSessionEndHook,
   getAgentgradeStatus,
   runDoctor,
+  configureByokProject,
   runByok,
   launchWorkbench
 };
@@ -176,6 +180,14 @@ function printByokText(result: ByokRunResult): void {
   }
 }
 
+function parseSetupProvider(value: string): ByokProvider | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "openai" || normalized === "anthropic") {
+    return normalized;
+  }
+  return null;
+}
+
 export function createCliProgram(options: CreateCliProgramOptions = {}): Command {
   const askConfirmation = options.askConfirmation ?? defaultAskConfirmation;
   const deps: CliDependencies = {
@@ -190,9 +202,11 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
     .command("init")
     .description("Install/update Claude Code SessionEnd hook")
     .option("--config <path>", "Custom Claude settings JSON path")
+    .option("--project <path>", "Project path for optional BYOK setup (default: current directory)")
     .option("-y, --yes", "Skip confirmation prompt")
     .action(async (options: InitCommandOptions) => {
       const configPath = options.config ?? deps.getDefaultClaudeSettingsPath();
+      const projectPath = options.project ?? process.cwd();
       const command = deps.buildSessionEndHookCommand();
 
       printInitPlan(configPath, command);
@@ -225,6 +239,42 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
           console.log("Agentgrade SessionEnd hook is now installed.");
         } else {
           console.log(`No changes made: hook already configured in ${result.configPath}`);
+        }
+
+        if (!options.yes) {
+          const context = {
+            inputIsTTY: process.stdin.isTTY === true,
+            outputIsTTY: process.stdout.isTTY === true
+          };
+          const configureByokNow = await confirmProceed(
+            "Configure a BYOK provider key for this project now? [y/N] ",
+            context,
+            askConfirmation
+          );
+          if (configureByokNow) {
+            const providerInput = await askConfirmation("Provider [openai|anthropic]: ");
+            const provider = parseSetupProvider(providerInput);
+            if (!provider) {
+              console.log("Skipped BYOK setup: provider must be openai or anthropic.");
+              return;
+            }
+
+            const key = (await askConfirmation(`${provider} API key (input visible): `)).trim();
+            if (key.length === 0) {
+              console.log("Skipped BYOK setup: no key entered.");
+              return;
+            }
+
+            const model = (await askConfirmation("Model override (optional, Enter for default): ")).trim();
+            const setupResult = await deps.configureByokProject({
+              projectPath,
+              provider,
+              apiKey: key,
+              model: model.length > 0 ? model : undefined
+            });
+            console.log(`Saved BYOK config to ${setupResult.path}`);
+            console.log("BYOK keys are recommended for higher-confidence analysis, not required.");
+          }
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -321,9 +371,6 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
           printByokText(result);
         }
 
-        if (!result.keyPresent || !result.byok) {
-          process.exitCode = 1;
-        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`BYOK failed: ${message}`);

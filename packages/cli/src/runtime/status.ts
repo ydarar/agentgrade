@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { resolveRuntimeByokStatus } from "../byok/index.js";
+import { loadByokEnvironment, resolveRuntimeByokStatus } from "../byok/index.js";
 import { buildSetupSnapshot } from "../setup/index.js";
 import type {
   RuntimeLatestAnalysis,
@@ -130,7 +130,8 @@ export async function getAgentgradeStatus(options: RuntimeStatusOptions = {}): P
   const analysisFiles = await listMatchingFiles(analysesDir, /\.analysis\.json$/i);
   const baselineFiles = await listMatchingFiles(baselineDir, /\.baseline\.json$/i);
   const latest = analysisFiles.length > 0 ? await readLatestAnalysis(analysisFiles[0]!) : null;
-  const byokStatus = resolveRuntimeByokStatus();
+  const byokEnv = await loadByokEnvironment(projectPath);
+  const byokStatus = resolveRuntimeByokStatus(byokEnv);
 
   return {
     projectPath,

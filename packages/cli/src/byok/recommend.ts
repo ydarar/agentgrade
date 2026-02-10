@@ -21,13 +21,8 @@ function includesAny(haystack: string, needles: string[]): boolean {
   return needles.some((needle) => needle.length > 0 && text.includes(needle));
 }
 
-function entryText(entry: RegistryMcpEntry): string {
-  return [entry.registryId, entry.name, entry.description, ...entry.tags, ...entry.capabilities].join(" ").toLowerCase();
-}
-
 function scoreEntry(intent: ValidatedRecommendationIntent, entry: RegistryMcpEntry): number {
   const tokens = [...tokenize(intent.name), ...tokenize(intent.capability), ...tokenize(intent.reason)];
-  const text = entryText(entry);
   let score = 0;
   if (includesAny(entry.name.toLowerCase(), tokens)) {
     score += 6;
@@ -149,4 +144,3 @@ export function buildRecommendationsFromDraft(
     suppressedDueToLowConfidence: confidenceSuppressed
   };
 }
-

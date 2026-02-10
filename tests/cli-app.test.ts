@@ -172,6 +172,38 @@ describe("cli app", () => {
     expect(logs.join("\n")).toContain("Archetype: web_app");
   });
 
+  it("does not fail byok command when key is missing", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value));
+    });
+    const runByok = vi.fn(async (): Promise<ByokRunResult> => ({
+      projectPath: "/tmp/project",
+      provider: null,
+      model: null,
+      keyPresent: false,
+      byok: {
+        ...buildByokResult().byok!,
+        provider: null,
+        model: null,
+        degradedReason: "Heuristic recommendation mode is active."
+      },
+      patchApplied: false,
+      patchPath: null,
+      warnings: ["No key found; heuristic mode enabled."]
+    }));
+    const program = createCliProgram({
+      dependencies: {
+        runByok
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "byok", "--project", "/tmp/project"]);
+
+    expect(process.exitCode).toBe(0);
+    expect(logs.join("\n")).toContain("Heuristic recommendation mode");
+  });
+
   it("runs status and prints JSON output", async () => {
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
