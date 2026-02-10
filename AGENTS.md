@@ -10,7 +10,7 @@
 - Public package APIs are rooted at each package's `src/index.ts`.
 - Tests are in `tests/` with fixtures in `tests/fixtures/`.
 - `dist/` outputs are generated; do not edit directly.
-- Track deferred work in a repo-visible markdown doc whenever TODO-style debt is introduced or discovered.
+- Track TODO/debt items in `docs/ROADMAP.md` whenever TODO-style debt is introduced or discovered.
 
 ## Build, Test, and Development Commands
 - `npm install`: install monorepo dependencies.
@@ -40,7 +40,7 @@
 - Use fixtures for realistic JSONL samples (`tests/fixtures/*.jsonl`).
 - Do not merge code that only changes implementation without corresponding behavior-focused tests (unless purely docs/chore changes).
 - Before opening a PR, run `npm test`, `npm run typecheck`, and `npm run build` locally.
-- If a test is deferred with `it.todo`, add/update the corresponding debt item in project docs.
+- If a test is deferred with `it.todo`, add/update the corresponding item in `docs/ROADMAP.md`.
 
 ## Agent Development Best Practices
 - Prioritize truth over agreement: be brutally honest, challenge weak assumptions, and do not agree just to be agreeable.

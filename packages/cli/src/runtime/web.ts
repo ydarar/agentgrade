@@ -210,6 +210,9 @@ function openBrowser(url: string): void {
       detached: true,
       stdio: "ignore"
     });
+    child.once("error", () => {
+      // Browser auto-open is best-effort.
+    });
     child.unref();
   } catch {
     // Browser auto-open is best-effort.

@@ -219,7 +219,6 @@ npm publish --workspace packages/cli --access public
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security](SECURITY.md)
 - [Privacy](PRIVACY.md)
-- [Deferred Work](DEFERRED_WORK.md)
 
 ## CI
 
