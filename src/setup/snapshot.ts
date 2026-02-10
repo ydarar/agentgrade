@@ -4,8 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import type { SetupSnapshot } from "../types/index.js";
 
-const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), ".claude", "settings.json");
+const DEFAULT_CLAUDE_SETTINGS_PATH = path.join(os.homedir(), ".claude", "settings.json");
 const MCP_CANDIDATES = [".mcp.json", "mcp.json", path.join(".claude", "mcp.json"), path.join(".claude", "mcp.jsonc")];
+
+export interface BuildSetupSnapshotOptions {
+  settingsPath?: string;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -144,12 +148,16 @@ function parseMcpServers(parsed: unknown): { servers: string[]; toolCount: numbe
   return { servers, toolCount };
 }
 
-export async function buildSetupSnapshot(projectPath: string): Promise<SetupSnapshot> {
+export async function buildSetupSnapshot(
+  projectPath: string,
+  options: BuildSetupSnapshotOptions = {}
+): Promise<SetupSnapshot> {
   const resolvedProjectPath = path.resolve(projectPath);
+  const settingsPath = options.settingsPath ?? DEFAULT_CLAUDE_SETTINGS_PATH;
   const claudeMdPath = path.join(resolvedProjectPath, "CLAUDE.md");
   const claudeMdContent = await readTextIfExists(claudeMdPath);
 
-  const settingsContent = await readTextIfExists(CLAUDE_SETTINGS_PATH);
+  const settingsContent = await readTextIfExists(settingsPath);
   const parsedSettings = settingsContent ? parseJson(settingsContent) : null;
   const hookCommands = parsedSettings && isObject(parsedSettings) ? extractHookCommands(parsedSettings.hooks) : [];
 
@@ -180,7 +188,7 @@ export async function buildSetupSnapshot(projectPath: string): Promise<SetupSnap
       hasTestingRules: claudeMdContent ? /(test|validate|verification|lint|typecheck)/i.test(claudeMdContent) : false
     },
     hooks: {
-      path: CLAUDE_SETTINGS_PATH,
+      path: settingsPath,
       exists: settingsContent !== null,
       hasSessionEndHook: hookCommands.some((command) => command.includes("--agentgrade-session-end-hook")),
       totalHookCommands: hookCommands.length

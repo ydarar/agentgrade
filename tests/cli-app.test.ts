@@ -1,13 +1,300 @@
-import { describe, expect, it } from "vitest";
-import { createCliProgram } from "../src/cli-app.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DoctorReport, RuntimeStatus } from "../src/types/index.js";
+import { createCliProgram, runCli } from "../src/cli-app.js";
+
+function buildStatus(): RuntimeStatus {
+  return {
+    projectPath: "/tmp/project",
+    settingsPath: "/tmp/settings.json",
+    hookInstalled: true,
+    totalHookCommands: 1,
+    mcpPath: "/tmp/project/.claude/mcp.json",
+    mcpConfigured: true,
+    mcpServerCount: 1,
+    mcpToolCount: 3,
+    analyses: {
+      total: 2,
+      latest: {
+        filePath: "/tmp/project/.agentgrade/sessions/s1.analysis.json",
+        modifiedAt: "2026-02-10T12:00:00.000Z",
+        sessionId: "s1",
+        grade: "B",
+        overallScore: 84,
+        wastePercentage: 16,
+        retryRate: 4,
+        endedAt: "2026-02-10T12:00:00.000Z"
+      }
+    },
+    baselines: {
+      total: 1
+    }
+  };
+}
+
+function buildDoctorReport(failCount = 0): DoctorReport {
+  return {
+    projectPath: "/tmp/project",
+    generatedAt: "2026-02-10T12:00:00.000Z",
+    checks: [
+      {
+        id: "hook-installed",
+        status: failCount > 0 ? "fail" : "pass",
+        message: failCount > 0 ? "missing hook" : "hook installed",
+        recommendation: failCount > 0 ? "run init" : null
+      }
+    ],
+    summary: {
+      pass: failCount > 0 ? 0 : 1,
+      warn: 0,
+      fail: failCount
+    },
+    healthy: failCount === 0
+  };
+}
 
 describe("cli app", () => {
-  it("hides internal hook command from user help output", () => {
+  beforeEach(() => {
+    process.exitCode = 0;
+    vi.restoreAllMocks();
+  });
+
+  it("shows control-plane commands and hides internal hook command from help", () => {
     const program = createCliProgram();
     const help = program.helpInformation();
 
     expect(help).toContain("init");
+    expect(help).toContain("status");
+    expect(help).toContain("doctor");
     expect(help).toContain("uninstall");
     expect(help).not.toContain("hook-session-end");
+  });
+
+  it("runs status and prints JSON output", async () => {
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value));
+    });
+    const getStatus = vi.fn(async () => buildStatus());
+    const program = createCliProgram({
+      dependencies: {
+        getAgentgradeStatus: getStatus
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "status", "--project", "/tmp/project"]);
+
+    expect(getStatus).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      configPath: undefined
+    });
+    expect(logs.join("\n")).toContain("\"hookInstalled\": true");
+    expect(logSpy).toHaveBeenCalled();
+  });
+
+  it("handles status failures with non-zero exit code", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    const getStatus = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const program = createCliProgram({
+      dependencies: {
+        getAgentgradeStatus: getStatus
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "status"]);
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Status failed: boom");
+  });
+
+  it("runs doctor and sets non-zero exit code when failures exist", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value));
+    });
+    const runDoctor = vi.fn(async () => buildDoctorReport(1));
+    const program = createCliProgram({
+      dependencies: {
+        runDoctor
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "doctor", "--project", "/tmp/project"]);
+
+    expect(runDoctor).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      configPath: undefined
+    });
+    expect(process.exitCode).toBe(1);
+    expect(logs.join("\n")).toContain("\"fail\": 1");
+  });
+
+  it("handles doctor failures with non-zero exit code", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    const runDoctor = vi.fn(async () => {
+      throw new Error("doctor failed");
+    });
+    const program = createCliProgram({
+      dependencies: {
+        runDoctor
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "doctor"]);
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Doctor failed: doctor failed");
+  });
+
+  it("skips prompt with init --yes and installs hook", async () => {
+    const askConfirmation = vi.fn(async () => "no");
+    const installSessionEndHook = vi.fn(async () => ({
+      configPath: "/tmp/settings.json",
+      command: "node hook-runner.js",
+      changed: true
+    }));
+    const program = createCliProgram({
+      askConfirmation,
+      dependencies: {
+        buildSessionEndHookCommand: () => "node hook-runner.js",
+        installSessionEndHook
+      }
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await program.parseAsync([
+      "node",
+      "agentgrade",
+      "init",
+      "--yes",
+      "--config",
+      "/tmp/settings.json"
+    ]);
+
+    expect(askConfirmation).not.toHaveBeenCalled();
+    expect(installSessionEndHook).toHaveBeenCalledWith({
+      configPath: "/tmp/settings.json"
+    });
+  });
+
+  it("handles init failures with non-zero exit code", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const installSessionEndHook = vi.fn(async () => {
+      throw new Error("install failed");
+    });
+    const program = createCliProgram({
+      dependencies: {
+        buildSessionEndHookCommand: () => "node hook-runner.js",
+        installSessionEndHook
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "init", "--yes"]);
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Init failed: install failed");
+  });
+
+  it("aborts init in non-interactive mode without --yes", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const installSessionEndHook = vi.fn(async () => ({
+      configPath: "/tmp/settings.json",
+      command: "node hook-runner.js",
+      changed: true
+    }));
+    const program = createCliProgram({
+      dependencies: {
+        installSessionEndHook
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "init"]);
+
+    expect(installSessionEndHook).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Init aborted in non-interactive mode");
+  });
+
+  it("skips prompt with uninstall --yes and uninstalls hook", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const uninstallSessionEndHook = vi.fn(async () => ({
+      configPath: "/tmp/settings.json",
+      changed: false
+    }));
+    const program = createCliProgram({
+      dependencies: {
+        uninstallSessionEndHook
+      }
+    });
+
+    await program.parseAsync([
+      "node",
+      "agentgrade",
+      "uninstall",
+      "--yes",
+      "--config",
+      "/tmp/settings.json"
+    ]);
+
+    expect(uninstallSessionEndHook).toHaveBeenCalledWith({
+      configPath: "/tmp/settings.json"
+    });
+  });
+
+  it("handles uninstall failures with non-zero exit code", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const uninstallSessionEndHook = vi.fn(async () => {
+      throw new Error("uninstall failed");
+    });
+    const program = createCliProgram({
+      dependencies: {
+        uninstallSessionEndHook
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "uninstall", "--yes"]);
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Uninstall failed: uninstall failed");
+  });
+
+  it("runs hidden hook command through runtime runner", async () => {
+    const runSessionEndHook = vi.fn(async () => {});
+    const program = createCliProgram({
+      dependencies: {
+        runSessionEndHook
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "hook-session-end"]);
+
+    expect(runSessionEndHook).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs through the runCli wrapper", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await runCli(["node", "agentgrade", "status", "--project", process.cwd()]);
+
+    expect(logSpy).toHaveBeenCalled();
   });
 });

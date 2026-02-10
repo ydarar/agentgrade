@@ -32,6 +32,18 @@ Remove agentgrade hook entries:
 agentgrade uninstall
 ```
 
+Inspect local hook/runtime status:
+
+```bash
+agentgrade status
+```
+
+Run setup diagnostics:
+
+```bash
+agentgrade doctor
+```
+
 ## Library Usage
 
 ```ts
@@ -45,6 +57,13 @@ const parsed = await parseSession({
 const analysis = analyzeSession(parsed);
 console.log(analysis.scores.grade);
 console.log(analysis.waste.wastePercentage);
+```
+
+Use subpath exports when you want stricter boundaries:
+
+```ts
+import { parseSession, analyzeSession } from "agentgrade/core";
+import { getAgentgradeStatus, runDoctor } from "agentgrade/runtime";
 ```
 
 ## Development

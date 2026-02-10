@@ -43,4 +43,12 @@ export type {
   SessionMetadata,
   SessionTokens
 } from "./parser.js";
+export type {
+  DoctorCheck,
+  DoctorCheckStatus,
+  DoctorReport,
+  RuntimeLatestAnalysis,
+  RuntimeStatus,
+  RuntimeStatusOptions
+} from "./runtime.js";
 export type { LetterGrade, ScoreComponents, ScoreResult, ScoreWeights } from "./score.js";
