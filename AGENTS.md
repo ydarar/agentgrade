@@ -70,6 +70,10 @@
 - Recommended types: `feat`, `fix`, `chore`, `test`, `docs`, `refactor`.
 - Keep commit subject lines short and direct; avoid long bodies unless needed for context.
 - Do not include author attribution tags in commit messages (for example `Co-authored-by:` or similar author tags).
+- Commit scoping rule:
+  - If the user says "commit these changes", commit only files changed in the current session.
+  - Do not include unrelated uncommitted work from earlier sessions unless the user explicitly asks to include it.
+  - If scope is ambiguous, ask before staging.
 - PRs should include:
   - What changed and why.
   - Commands run (`npm test`, `npm run build`, `npm run typecheck`) and results.
