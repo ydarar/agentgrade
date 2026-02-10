@@ -99,6 +99,9 @@ describe("efficiency analyzer", () => {
 
     const result = analyzeSession(parsed, context);
 
+    expect(result.schemaVersion).toBe(1);
+    expect(result.generatedBy).toBe("agentgrade");
+    expect(typeof result.generatedAt).toBe("string");
     expect(result.summary.totalEvents).toBe(parsed.events.length);
     expect(result.evidenceIndex).toHaveLength(parsed.events.length);
     expect(result.heatmap.total).toBe(result.waste.totalCalls);

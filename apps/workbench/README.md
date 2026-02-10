@@ -10,6 +10,12 @@ npm install
 npm run dev
 ```
 
+To pin data loading to a specific project:
+
+```bash
+AGENTGRADE_PROJECT_PATH=/absolute/path/to/project npm run dev
+```
+
 ## Mock Data (Optional)
 
 Mock/demo sessions are disabled by default. To enable them when no analysis files exist:

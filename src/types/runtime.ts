@@ -32,6 +32,15 @@ export interface RuntimeStatusOptions {
   configPath?: string;
 }
 
+export interface LaunchWorkbenchOptions {
+  projectPath?: string;
+  host?: string;
+  port?: number;
+  open?: boolean;
+  useMockData?: boolean;
+  workbenchPath?: string;
+}
+
 export type DoctorCheckStatus = "pass" | "warn" | "fail";
 
 export interface DoctorCheck {

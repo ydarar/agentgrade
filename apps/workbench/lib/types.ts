@@ -5,6 +5,9 @@ export type WasteIssueType = "redundant_reads" | "command_retries" | "circular_e
 export type IssueSeverity = "info" | "warning" | "critical";
 
 export interface RawAnalysisFile {
+  schemaVersion?: number;
+  generatedAt?: string;
+  generatedBy?: string;
   meta?: {
     branch?: string | null;
     model?: string | null;

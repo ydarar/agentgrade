@@ -44,6 +44,7 @@ export type {
   SessionTokens
 } from "./parser.js";
 export type {
+  LaunchWorkbenchOptions,
   DoctorCheck,
   DoctorCheckStatus,
   DoctorReport,

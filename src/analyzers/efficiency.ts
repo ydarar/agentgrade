@@ -706,6 +706,7 @@ export function analyzeParsedSession(
   parsed: ParsedSession,
   context: AnalysisContext = {}
 ): SessionAnalysisResult {
+  const generatedAt = new Date().toISOString();
   const waste = buildWasteAnalysis(parsed.events);
   const scope = analyzeScope(parsed.events);
   const retries = buildRetryAnalysis(parsed.events);
@@ -751,6 +752,9 @@ export function analyzeParsedSession(
   });
 
   return {
+    schemaVersion: 1,
+    generatedAt,
+    generatedBy: "agentgrade",
     summary: {
       sessionId: parsed.metadata.sessionId,
       durationMinutes: sessionDurationMinutes(parsed.startTime, parsed.endTime),

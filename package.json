@@ -24,7 +24,20 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "apps/workbench/.env.example",
+    "apps/workbench/README.md",
+    "apps/workbench/app",
+    "apps/workbench/components",
+    "apps/workbench/lib",
+    "apps/workbench/types",
+    "apps/workbench/next-env.d.ts",
+    "apps/workbench/next.config.mjs",
+    "apps/workbench/package-lock.json",
+    "apps/workbench/package.json",
+    "apps/workbench/postcss.config.mjs",
+    "apps/workbench/tailwind.config.ts",
+    "apps/workbench/tsconfig.json"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

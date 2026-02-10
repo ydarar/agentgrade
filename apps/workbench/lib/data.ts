@@ -1,7 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { cache } from "react";
 import {
   GRADE_COLOR_VAR,
   SENSITIVE_PATH_PATTERNS,
@@ -26,9 +24,7 @@ import type {
 } from "./types";
 import { average, clamp, minutesToLabel, toGrade, truncate } from "./utils";
 
-const REPORT_DIR_CANDIDATES = [
-  path.join(os.homedir(), ".agentgrade", "reports"),
-  path.join(os.homedir(), ".agentgrade", "sessions"),
+const DEFAULT_REPORT_DIR_CANDIDATES = [
   path.join(process.cwd(), ".agentgrade", "reports"),
   path.join(process.cwd(), ".agentgrade", "sessions"),
   path.join(process.cwd(), "..", ".agentgrade", "reports"),
@@ -52,6 +48,33 @@ const SEVERITY_ORDER = {
 
 function uniq<T>(values: T[]): T[] {
   return [...new Set(values)];
+}
+
+function envValue(name: string): string | null {
+  const value = process.env[name];
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return trimmed;
+}
+
+function resolveReportDirectories(): string[] {
+  const explicitAnalysisDir = envValue("AGENTGRADE_ANALYSIS_DIR");
+  if (explicitAnalysisDir) {
+    return [path.resolve(explicitAnalysisDir)];
+  }
+
+  const explicitProjectPath = envValue("AGENTGRADE_PROJECT_PATH");
+  if (explicitProjectPath) {
+    const root = path.resolve(explicitProjectPath);
+    return [path.join(root, ".agentgrade", "sessions"), path.join(root, ".agentgrade", "reports")];
+  }
+
+  return DEFAULT_REPORT_DIR_CANDIDATES;
 }
 
 function isSensitivePath(filePath: string): boolean {
@@ -117,7 +140,7 @@ function expandMinuteRange(minutes: string[]): string[] {
 
 async function listAnalysisFiles(): Promise<string[]> {
   const allPaths: string[] = [];
-  for (const dir of REPORT_DIR_CANDIDATES) {
+  for (const dir of resolveReportDirectories()) {
     try {
       const entries = await readdir(dir, { withFileTypes: true });
       for (const entry of entries) {
@@ -1103,7 +1126,7 @@ function isMockDataEnabled(): boolean {
   return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
 }
 
-const loadSessions = cache(async (): Promise<SessionViewModel[]> => {
+async function loadSessions(): Promise<SessionViewModel[]> {
   const files = await listAnalysisFiles();
   const sessions: SessionViewModel[] = [];
 
@@ -1119,7 +1142,7 @@ const loadSessions = cache(async (): Promise<SessionViewModel[]> => {
 
   sessions.sort(compareByEndedAt);
   return sessions;
-});
+}
 
 export async function loadWorkbenchData(): Promise<WorkbenchData> {
   const sessions = await loadSessions();

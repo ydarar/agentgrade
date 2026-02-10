@@ -65,6 +65,7 @@ describe("cli app", () => {
     expect(help).toContain("init");
     expect(help).toContain("status");
     expect(help).toContain("doctor");
+    expect(help).toContain("web");
     expect(help).toContain("uninstall");
     expect(help).not.toContain("hook-session-end");
   });
@@ -151,6 +152,80 @@ describe("cli app", () => {
 
     expect(process.exitCode).toBe(1);
     expect(errors.join("\n")).toContain("Doctor failed: doctor failed");
+  });
+
+  it("runs web command with preflight and launch options", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value));
+    });
+    const getAgentgradeStatus = vi.fn(async () => ({
+      ...buildStatus(),
+      hookInstalled: false,
+      analyses: {
+        total: 0,
+        latest: null
+      }
+    }));
+    const launchWorkbench = vi.fn(async () => {});
+    const program = createCliProgram({
+      dependencies: {
+        getAgentgradeStatus,
+        launchWorkbench
+      }
+    });
+
+    await program.parseAsync([
+      "node",
+      "agentgrade",
+      "web",
+      "--project",
+      "/tmp/project",
+      "--config",
+      "/tmp/settings.json",
+      "--port",
+      "4411",
+      "--host",
+      "0.0.0.0",
+      "--no-open",
+      "--mock"
+    ]);
+
+    expect(getAgentgradeStatus).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      configPath: "/tmp/settings.json"
+    });
+    expect(launchWorkbench).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      host: "0.0.0.0",
+      port: 4411,
+      open: false,
+      useMockData: true
+    });
+    expect(logs.join("\n")).toContain("Launching workbench at http://0.0.0.0:4411");
+    expect(logs.join("\n")).toContain("Claude SessionEnd hook is not installed");
+    expect(logs.join("\n")).toContain("No local analysis files found");
+  });
+
+  it("handles web launch failures with non-zero exit code", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const launchWorkbench = vi.fn(async () => {
+      throw new Error("workbench missing");
+    });
+    const program = createCliProgram({
+      dependencies: {
+        launchWorkbench
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "web", "--no-open"]);
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join("\n")).toContain("Web failed: workbench missing");
   });
 
   it("skips prompt with init --yes and installs hook", async () => {

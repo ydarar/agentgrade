@@ -170,6 +170,9 @@ export interface BaselineDelta {
 }
 
 export interface SessionAnalysisResult {
+  schemaVersion: number;
+  generatedAt: string;
+  generatedBy: string;
   summary: AnalysisSummary;
   scores: ScoreResult;
   waste: WasteAnalysis;

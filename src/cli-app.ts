@@ -9,6 +9,7 @@ import {
   getAgentgradeStatus,
   getDefaultClaudeSettingsPath,
   installSessionEndHook,
+  launchWorkbench,
   runDoctor,
   runSessionEndHook,
   uninstallSessionEndHook
@@ -24,6 +25,15 @@ interface StatusCommandOptions {
   config?: string;
 }
 
+interface WebCommandOptions {
+  project?: string;
+  config?: string;
+  host?: string;
+  port?: number;
+  open?: boolean;
+  mock?: boolean;
+}
+
 type AskConfirmation = (prompt: string) => Promise<string>;
 
 interface CliDependencies {
@@ -34,6 +44,7 @@ interface CliDependencies {
   runSessionEndHook: typeof runSessionEndHook;
   getAgentgradeStatus: typeof getAgentgradeStatus;
   runDoctor: typeof runDoctor;
+  launchWorkbench: typeof launchWorkbench;
 }
 
 const defaultDependencies: CliDependencies = {
@@ -43,7 +54,8 @@ const defaultDependencies: CliDependencies = {
   uninstallSessionEndHook,
   runSessionEndHook,
   getAgentgradeStatus,
-  runDoctor
+  runDoctor,
+  launchWorkbench
 };
 
 export interface CreateCliProgramOptions {
@@ -79,6 +91,14 @@ function printUninstallPlan(configPath: string): void {
 
 function printJson(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
+}
+
+function parsePort(value: string): number {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error("Port must be an integer between 1 and 65535.");
+  }
+  return parsed;
 }
 
 export function createCliProgram(options: CreateCliProgramOptions = {}): Command {
@@ -175,6 +195,52 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Doctor failed: ${message}`);
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("web")
+    .description("Launch local agentgrade dashboard for the current project")
+    .option("--project <path>", "Project path to inspect")
+    .option("--config <path>", "Custom Claude settings JSON path")
+    .option("--host <host>", "Host interface for local server", "127.0.0.1")
+    .option("--port <number>", "Port for local server", parsePort, 4210)
+    .option("--no-open", "Do not open browser automatically")
+    .option("--mock", "Enable demo data when analysis files are missing")
+    .action(async (options: WebCommandOptions) => {
+      const projectPath = options.project ?? process.cwd();
+      const host = options.host ?? "127.0.0.1";
+      const port = options.port ?? 4210;
+      const open = options.open !== false;
+      const useMockData = options.mock === true;
+
+      try {
+        const status = await deps.getAgentgradeStatus({
+          projectPath,
+          configPath: options.config
+        });
+
+        if (!status.hookInstalled) {
+          console.log("Claude SessionEnd hook is not installed. Run `agentgrade init` to collect session analyses.");
+        }
+        if (status.analyses.total === 0) {
+          console.log("No local analysis files found in .agentgrade/sessions yet.");
+        }
+
+        const url = `http://${host}:${port}`;
+        console.log(`Launching workbench at ${url}`);
+
+        await deps.launchWorkbench({
+          projectPath,
+          host,
+          port,
+          open,
+          useMockData
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Web failed: ${message}`);
         process.exitCode = 1;
       }
     });

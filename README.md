@@ -44,6 +44,14 @@ Run setup diagnostics:
 agentgrade doctor
 ```
 
+Launch local dashboard for a project:
+
+```bash
+agentgrade web --project /absolute/path/to/project
+```
+
+`agentgrade web` reads local analysis artifacts from `<project>/.agentgrade/sessions`.
+
 ## Library Usage
 
 ```ts
