@@ -46,9 +46,9 @@ export function NarrativeSummary({ paragraphs }: NarrativeSummaryProps) {
 
         <div className="mt-5 border-t border-border-subtle pt-4">
           <p className="text-xs text-text-tertiary">
-            Get personalized recommendations → CLAUDE.md rules, MCP config changes, model selection
+            Optimization loop tracks waste reduction and MCP setup quality across your next sessions.
           </p>
-          <p className="mt-2 text-xs text-text-tertiary/60">agentgrade pro · coming soon</p>
+          <p className="mt-2 text-xs text-text-tertiary/60">solo power-user mode</p>
         </div>
       </div>
     </div>

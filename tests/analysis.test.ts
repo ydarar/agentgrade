@@ -115,9 +115,14 @@ describe("efficiency analyzer", () => {
     expect(diagnosisIds.has("sensitive-boundary-risk")).toBe(true);
     expect(diagnosisIds.has("missing-claude-guidance")).toBe(true);
     expect(diagnosisIds.has("missing-session-hook")).toBe(true);
+    expect(diagnosisIds.has("mcp-coverage-gap")).toBe(true);
     expect(diagnosisIds.has("regression-vs-baseline")).toBe(true);
 
     expect(result.actions.length).toBeGreaterThan(0);
+    expect(result.actions.some((action) => action.id === "action-mcp-baseline")).toBe(true);
+    expect(result.optimizationLoop.focusArea).toBe("setup");
+    expect(result.optimizationLoop.current.mcpConfigured).toBe(false);
+    expect(result.optimizationLoop.recommendedActionIds.length).toBeGreaterThan(0);
     for (let index = 1; index < result.actions.length; index += 1) {
       expect(result.actions[index - 1]!.priorityScore).toBeGreaterThanOrEqual(
         result.actions[index]!.priorityScore
@@ -134,5 +139,100 @@ describe("efficiency analyzer", () => {
     });
 
     expect(deep).toBeNull();
+  });
+
+  it("does not double-count overlapping waste evidence across detectors", () => {
+    const base = new Date("2026-02-09T12:00:00.000Z").getTime();
+    const events = [
+      {
+        type: "tool_call" as const,
+        role: "assistant" as const,
+        index: 0,
+        timestamp: new Date(base).toISOString(),
+        toolUseId: "toolu_1",
+        toolName: "shell",
+        toolNameOriginal: "Bash",
+        input: { command: "npm test -- auth" }
+      },
+      {
+        type: "tool_result" as const,
+        role: "tool" as const,
+        index: 1,
+        timestamp: new Date(base + 1000).toISOString(),
+        toolUseId: "toolu_1",
+        content: "error",
+        isError: true
+      },
+      {
+        type: "tool_call" as const,
+        role: "assistant" as const,
+        index: 2,
+        timestamp: new Date(base + 2000).toISOString(),
+        toolUseId: "toolu_2",
+        toolName: "shell",
+        toolNameOriginal: "Bash",
+        input: { command: "npm test -- auth" }
+      },
+      {
+        type: "tool_result" as const,
+        role: "tool" as const,
+        index: 3,
+        timestamp: new Date(base + 3000).toISOString(),
+        toolUseId: "toolu_2",
+        content: "error",
+        isError: true
+      },
+      {
+        type: "tool_call" as const,
+        role: "assistant" as const,
+        index: 4,
+        timestamp: new Date(base + 4000).toISOString(),
+        toolUseId: "toolu_3",
+        toolName: "shell",
+        toolNameOriginal: "Bash",
+        input: { command: "npm test -- auth" }
+      },
+      {
+        type: "tool_result" as const,
+        role: "tool" as const,
+        index: 5,
+        timestamp: new Date(base + 5000).toISOString(),
+        toolUseId: "toolu_3",
+        content: "error",
+        isError: true
+      }
+    ];
+
+    const result = analyzeSession({
+      agent: "claude-code",
+      metadata: {
+        sessionId: "waste-overlap",
+        cwd: "/repo",
+        version: "1.0.38",
+        gitBranch: "main",
+        sourcePath: null
+      },
+      events,
+      tokens: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheCreation: 0,
+        total: 0
+      },
+      estimatedCost: 0,
+      startTime: events[0].timestamp,
+      endTime: events[events.length - 1].timestamp,
+      mcpToolsUsed: ["Bash"],
+      stats: {
+        malformedLines: 0,
+        deduplicatedEntries: 0,
+        skippedLines: 0
+      }
+    });
+
+    expect(result.waste.totalCalls).toBe(3);
+    expect(result.waste.wastedCalls).toBe(3);
+    expect(result.waste.wastePercentage).toBe(100);
   });
 });

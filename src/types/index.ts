@@ -8,6 +8,7 @@ export type {
   Diagnosis,
   DiagnosisSeverity,
   EvidenceRecord,
+  OptimizationLoop,
   ProjectBaseline,
   RankedAction,
   RetryAnalysis,

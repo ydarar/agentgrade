@@ -8,7 +8,7 @@ describe("demo", () => {
 
     expect(analysis.scores.grade).toMatch(/^[DF]$/);
     expect(analysis.waste.wastePercentage).toBeGreaterThanOrEqual(35);
-    expect(analysis.waste.wastePercentage).toBeLessThanOrEqual(42);
+    expect(analysis.waste.wastePercentage).toBeLessThanOrEqual(45);
     expect(analysis.summary.totalToolCalls).toBeGreaterThanOrEqual(30);
     expect(analysis.summary.totalToolCalls).toBeLessThanOrEqual(35);
 

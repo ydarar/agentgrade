@@ -30,10 +30,9 @@ function looksLikeOpenClawContent(contents: string): boolean {
 
 function guessFormat(input: ParseInput): "claude-code" | "openclaw" {
   if ("format" in input && input.format) {
-    if (input.format === "openclaw") {
-      return "openclaw";
+    if (input.format === "openclaw" || input.format === "claude-code") {
+      return input.format;
     }
-    return "claude-code";
   }
   if ("path" in input && input.path.toLowerCase().includes("openclaw")) {
     return "openclaw";

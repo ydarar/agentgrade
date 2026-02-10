@@ -55,6 +55,35 @@ export interface RawAnalysisFile {
     totalRetries?: number;
     retryRate?: number;
   };
+  actions?: Array<{
+    id: string;
+    title: string;
+    why: string;
+    category: "prompting" | "tooling" | "scope" | "workflow" | "setup";
+    impact: number;
+    confidence: number;
+    effort: number;
+    priorityScore: number;
+    evidenceRefs: number[];
+    steps: string[];
+  }>;
+  optimizationLoop?: {
+    focusArea?: "waste" | "retry" | "scope" | "setup";
+    objective?: string;
+    current?: {
+      wastePercentage?: number;
+      retryRate?: number;
+      mcpConfigured?: boolean;
+      mcpToolCount?: number;
+    };
+    target?: {
+      wastePercentage?: number;
+      retryRate?: number;
+      sessions?: number;
+    };
+    recommendedActionIds?: string[];
+    checklist?: string[];
+  };
   heatmap?: {
     total?: number;
     tools?: Array<{
@@ -191,6 +220,26 @@ export interface SessionViewModel {
     scope: number;
     retries: number;
     efficiency: number;
+  };
+  optimizationLoop: {
+    focusArea: "waste" | "retry" | "scope" | "setup";
+    objective: string;
+    currentWaste: number;
+    targetWaste: number;
+    currentRetry: number;
+    targetRetry: number;
+    mcpConfigured: boolean;
+    mcpToolCount: number;
+    sessions: number;
+    checklist: string[];
+    actions: Array<{
+      id: string;
+      title: string;
+      why: string;
+      category: "prompting" | "tooling" | "scope" | "workflow" | "setup";
+      priorityScore: number;
+      steps: string[];
+    }>;
   };
   verdict: string;
   retriesRate: number;

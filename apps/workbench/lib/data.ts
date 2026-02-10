@@ -78,7 +78,7 @@ function parseMinute(timestamp: string): string {
   if (Number.isNaN(date.getTime())) {
     return "00:00";
   }
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
 }
 
 function minuteToIndex(minute: string): number {
@@ -367,6 +367,158 @@ function fileNameToBranch(filePath: string): string | null {
   return null;
 }
 
+function isFocusArea(value: unknown): value is SessionViewModel["optimizationLoop"]["focusArea"] {
+  return value === "waste" || value === "retry" || value === "scope" || value === "setup";
+}
+
+function buildOptimizationActions(
+  input: RawAnalysisFile
+): SessionViewModel["optimizationLoop"]["actions"] {
+  const explicit = (input.actions ?? [])
+    .filter((action) => typeof action.id === "string" && typeof action.title === "string")
+    .map((action) => ({
+      id: action.id,
+      title: action.title,
+      why: action.why,
+      category: action.category,
+      priorityScore: asNumber(action.priorityScore, 0),
+      steps: Array.isArray(action.steps) ? action.steps.filter((step) => typeof step === "string") : []
+    }))
+    .sort((left, right) => right.priorityScore - left.priorityScore);
+
+  if (explicit.length > 0) {
+    return explicit;
+  }
+
+  const fallback: SessionViewModel["optimizationLoop"]["actions"] = [];
+  const wasteRate = asNumber(input.waste?.wastePercentage, 0);
+  const retryRate = asNumber(input.retries?.retryRate, 0);
+  const mcpConfigured = input.optimizationLoop?.current?.mcpConfigured === true;
+
+  if (!mcpConfigured) {
+    fallback.push({
+      id: "action-mcp-baseline",
+      title: "Install a project MCP baseline",
+      why: "Missing MCP coverage drives repetitive manual tool loops.",
+      category: "setup",
+      priorityScore: 90,
+      steps: [
+        "Add `.mcp.json` with project-scoped read/search/test capabilities.",
+        "Keep server/tool permissions least-privilege.",
+        "Re-run similar tasks and compare waste/retry deltas."
+      ]
+    });
+  }
+
+  if (wasteRate >= 20) {
+    fallback.push({
+      id: "action-waste-loop",
+      title: "Reduce redundant tool cycles",
+      why: "Waste rate is high enough to materially slow delivery.",
+      category: "workflow",
+      priorityScore: 80,
+      steps: [
+        "Require a short state summary before re-reading a file.",
+        "Block identical retries unless state changed.",
+        "Run focused validation after each second edit."
+      ]
+    });
+  }
+
+  if (retryRate >= 8) {
+    fallback.push({
+      id: "action-retry-guardrail",
+      title: "Enforce retry guardrails",
+      why: "Retry churn indicates unresolved root-cause loops.",
+      category: "workflow",
+      priorityScore: 75,
+      steps: [
+        "Capture first-failure cause before retrying.",
+        "Change one variable before re-running the same command.",
+        "Stop after two failures and switch strategy."
+      ]
+    });
+  }
+
+  if (fallback.length === 0) {
+    fallback.push({
+      id: "action-keep-lean",
+      title: "Keep sessions lean",
+      why: "Current metrics are stable; preserve the same operating habits.",
+      category: "workflow",
+      priorityScore: 60,
+      steps: [
+        "Reuse current workflow for similar tasks.",
+        "Log one improvement idea each session.",
+        "Watch for drift in waste or retry rates."
+      ]
+    });
+  }
+
+  return fallback;
+}
+
+function defaultObjective(focusArea: SessionViewModel["optimizationLoop"]["focusArea"]): string {
+  if (focusArea === "setup") {
+    return "Fix MCP/tooling setup first to reduce manual churn and wasted calls.";
+  }
+  if (focusArea === "retry") {
+    return "Lower retry churn by requiring state change before re-running failed commands.";
+  }
+  if (focusArea === "scope") {
+    return "Keep task execution inside the intended scope to prevent low-value detours.";
+  }
+  return "Reduce avoidable calls and converge faster on working changes.";
+}
+
+function buildOptimizationLoopModel(input: RawAnalysisFile): SessionViewModel["optimizationLoop"] {
+  const actions = buildOptimizationActions(input);
+  const explicitFocus = input.optimizationLoop?.focusArea;
+  const firstCategory = actions[0]?.category;
+  const mappedFocus: SessionViewModel["optimizationLoop"]["focusArea"] =
+    firstCategory === "setup"
+      ? "setup"
+      : firstCategory === "scope"
+        ? "scope"
+        : "waste";
+  const focusArea = isFocusArea(explicitFocus) ? explicitFocus : mappedFocus;
+
+  const currentWaste = clamp(asNumber(input.optimizationLoop?.current?.wastePercentage, asNumber(input.waste?.wastePercentage, 0)));
+  const currentRetry = clamp(asNumber(input.optimizationLoop?.current?.retryRate, asNumber(input.retries?.retryRate, 0)));
+  const targetWaste = clamp(
+    asNumber(input.optimizationLoop?.target?.wastePercentage, Math.max(5, currentWaste - 8)),
+    0,
+    100
+  );
+  const targetRetry = clamp(
+    asNumber(input.optimizationLoop?.target?.retryRate, Math.max(0, currentRetry - 4)),
+    0,
+    100
+  );
+
+  const checklist = Array.isArray(input.optimizationLoop?.checklist) && input.optimizationLoop?.checklist.length > 0
+    ? input.optimizationLoop.checklist.filter((step) => typeof step === "string")
+    : [
+        "Apply the top action before your next similar task.",
+        "Run 3 similar sessions without changing unrelated setup variables.",
+        "Keep only changes that lower both waste and retry rates."
+      ];
+
+  return {
+    focusArea,
+    objective: asString(input.optimizationLoop?.objective, defaultObjective(focusArea)) ?? defaultObjective(focusArea),
+    currentWaste,
+    targetWaste,
+    currentRetry,
+    targetRetry,
+    mcpConfigured: input.optimizationLoop?.current?.mcpConfigured === true,
+    mcpToolCount: Math.max(0, Math.round(asNumber(input.optimizationLoop?.current?.mcpToolCount, 0))),
+    sessions: Math.max(1, Math.round(asNumber(input.optimizationLoop?.target?.sessions, 3))),
+    checklist,
+    actions
+  };
+}
+
 function toSessionView(input: RawAnalysisFile, sourcePath: string): SessionViewModel {
   const wasteRefs = buildWasteSet(input);
   const events = buildEventRows(input, wasteRefs);
@@ -418,6 +570,7 @@ function toSessionView(input: RawAnalysisFile, sourcePath: string): SessionViewM
       retries: clamp(asNumber(input.scores?.retry, 0)),
       efficiency: clamp(asNumber(input.scores?.efficiency, 0))
     },
+    optimizationLoop: buildOptimizationLoopModel(input),
     verdict: VERDICTS[grade],
     retriesRate: asNumber(input.retries?.retryRate, 0),
     tokens: asNumber(input.summary?.totalTokens, 0),
@@ -503,7 +656,7 @@ function buildToolTimeline(start: Date, minutes: number, profile: Record<string,
       const active = (minute + toolIndex) % (Math.max(2, Math.floor(8 / Math.max(1, intensity)))) === 0;
       if (!active) continue;
       const stamp = new Date(start.getTime() + minute * 60_000);
-      const key = `${String(stamp.getHours()).padStart(2, "0")}:${String(stamp.getMinutes()).padStart(2, "0")}`;
+      const key = `${String(stamp.getUTCHours()).padStart(2, "0")}:${String(stamp.getUTCMinutes()).padStart(2, "0")}`;
       const bucket = Math.max(1, Math.round((intensity / 5) * ((minute % 3) + 1)));
       timeline[key] = bucket;
       count += bucket;
@@ -792,6 +945,48 @@ function createDemoAnalysis(index: number): RawAnalysisFile {
     });
   }
 
+  const mcpConfigured = picked.waste < 20;
+  const mcpToolCount = mcpConfigured ? 5 : 1;
+  const actionSet: NonNullable<RawAnalysisFile["actions"]> = [
+    {
+      id: "action-retry-guardrail",
+      title: "Introduce retry guardrails for shell failures",
+      why: "Repeated retries are driving avoidable tool usage.",
+      category: "workflow",
+      impact: 9,
+      confidence: 0.78,
+      effort: 4,
+      priorityScore: 49.14,
+      evidenceRefs: retryRefs,
+      steps: [
+        "Capture first-failure cause before retry.",
+        "Change one variable before re-running command.",
+        "Abort after two failures and switch strategy."
+      ]
+    }
+  ];
+
+  if (!mcpConfigured) {
+    actionSet.unshift({
+      id: "action-mcp-baseline",
+      title: "Install a project MCP baseline",
+      why: "Thin MCP setup is forcing manual loops and wasted calls.",
+      category: "setup",
+      impact: 9,
+      confidence: 0.82,
+      effort: 3,
+      priorityScore: 59.04,
+      evidenceRefs: retryRefs.slice(0, 2),
+      steps: [
+        "Add `.mcp.json` with file, search, and test tools.",
+        "Restrict tools to least privilege inside project root.",
+        "Measure waste and retry deltas over the next 3 sessions."
+      ]
+    });
+  }
+
+  const recommendedActionIds = actionSet.slice(0, 3).map((action) => action.id);
+
   return {
     meta: {
       branch: picked.branch,
@@ -844,6 +1039,32 @@ function createDemoAnalysis(index: number): RawAnalysisFile {
       totalRetries: Math.max(0, Math.floor(picked.wastedCalls / 3)),
       retryRate: picked.waste / 2
     },
+    actions: actionSet,
+    optimizationLoop: {
+      focusArea: !mcpConfigured ? "setup" : picked.waste > 20 ? "waste" : "retry",
+      objective: !mcpConfigured
+        ? "Fix MCP coverage first to reduce manual churn."
+        : "Cut redundant calls and retries over the next few sessions.",
+      current: {
+        wastePercentage: picked.waste,
+        retryRate: picked.waste / 2,
+        mcpConfigured,
+        mcpToolCount
+      },
+      target: {
+        wastePercentage: Math.max(5, picked.waste - (!mcpConfigured ? 12 : 8)),
+        retryRate: Math.max(0, picked.waste / 2 - (!mcpConfigured ? 6 : 4)),
+        sessions: 3
+      },
+      recommendedActionIds,
+      checklist: [
+        !mcpConfigured
+          ? "Create `.mcp.json` before the next similar task."
+          : "Apply the highest-priority action before the next similar task.",
+        "Run 3 similar tasks without changing unrelated setup variables.",
+        "Keep only changes that improve both waste and retry rates."
+      ]
+    },
     heatmap: buildToolTimeline(start, picked.duration + 2, {
       file_read: 5,
       shell: 3,
@@ -873,6 +1094,15 @@ function createDemoSessions(count = 14): SessionViewModel[] {
   return sessions;
 }
 
+function isMockDataEnabled(): boolean {
+  const raw = process.env.USE_MOCK_DATA;
+  if (!raw) {
+    return false;
+  }
+  const normalized = raw.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
+}
+
 const loadSessions = cache(async (): Promise<SessionViewModel[]> => {
   const files = await listAnalysisFiles();
   const sessions: SessionViewModel[] = [];
@@ -883,7 +1113,7 @@ const loadSessions = cache(async (): Promise<SessionViewModel[]> => {
     sessions.push(toSessionView(parsed, filePath));
   }
 
-  if (sessions.length === 0) {
+  if (sessions.length === 0 && isMockDataEnabled()) {
     return createDemoSessions(14);
   }
 

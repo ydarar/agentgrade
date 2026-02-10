@@ -90,6 +90,24 @@ export interface RankedAction {
   steps: string[];
 }
 
+export interface OptimizationLoop {
+  focusArea: "waste" | "retry" | "scope" | "setup";
+  objective: string;
+  current: {
+    wastePercentage: number;
+    retryRate: number;
+    mcpConfigured: boolean;
+    mcpToolCount: number;
+  };
+  target: {
+    wastePercentage: number;
+    retryRate: number;
+    sessions: number;
+  };
+  recommendedActionIds: string[];
+  checklist: string[];
+}
+
 export interface AnalysisSummary {
   sessionId: string | null;
   durationMinutes: number;
@@ -161,6 +179,7 @@ export interface SessionAnalysisResult {
   narrative: NarrativeResult;
   diagnoses: Diagnosis[];
   actions: RankedAction[];
+  optimizationLoop: OptimizationLoop;
   evidenceIndex: EvidenceRecord[];
   setup: SetupSnapshot | null;
   baselineDelta: BaselineDelta | null;

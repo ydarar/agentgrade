@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 :root {
+  --font-display: var(--font-geist-sans);
+
   --bg-primary: #070a0f;
   --bg-surface: #0d121b;
   --bg-elevated: #141b26;

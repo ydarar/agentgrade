@@ -203,4 +203,16 @@ describe("openclaw parser", () => {
     expect(parsed.agent).toBe("openclaw");
     expect(parsed.events).toHaveLength(2);
   });
+
+  it("auto-detects openclaw content when format is explicitly auto", async () => {
+    const contents = [
+      '{ "event": "user_message", "timestamp": "2026-02-09T10:00:00.000Z", "content": "start" }',
+      '{ "event": "assistant_message", "timestamp": "2026-02-09T10:00:03.000Z", "content": "done" }'
+    ].join("\n");
+
+    const parsed = await parseSession({ contents, format: "auto" });
+
+    expect(parsed.agent).toBe("openclaw");
+    expect(parsed.events).toHaveLength(2);
+  });
 });

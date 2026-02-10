@@ -1,8 +1,8 @@
 # agentgrade
 
-Measure AI coding session efficiency from local agent logs.
+Optimize solo AI coding sessions from local agent logs.
 
-Agentgrade parses session transcripts, detects waste patterns, scores execution quality (A-F), and emits structured analysis for hooks and downstream tooling.
+Agentgrade parses session transcripts, detects waste patterns, scores execution quality (A-F), flags MCP/setup gaps, and emits an optimization loop for the next sessions.
 
 ## Install
 

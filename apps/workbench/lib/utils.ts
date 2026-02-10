@@ -13,9 +13,9 @@ export function clamp(value: number, min = 0, max = 100): number {
 
 export function toGrade(score: number): Grade {
   if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 45) return "D";
+  if (score >= 80) return "B";
+  if (score >= 65) return "C";
+  if (score >= 50) return "D";
   return "F";
 }
 

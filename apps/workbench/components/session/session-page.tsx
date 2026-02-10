@@ -7,6 +7,7 @@ import { GradeChip } from "@/components/shared/grade-chip";
 import { Reveal } from "@/components/shared/reveal";
 import { EventStream } from "@/components/session/event-stream";
 import { NarrativeSummary } from "@/components/session/narrative-summary";
+import { OptimizationLoop } from "@/components/session/optimization-loop";
 import { ScoreBreakdown } from "@/components/session/score-breakdown";
 import { ScopeMap } from "@/components/session/scope-map";
 import { ToolHeatmap } from "@/components/session/heatmap";
@@ -175,6 +176,12 @@ export function SessionPage({ session, sessionCount }: SessionPageProps) {
             </Reveal>
 
             <Reveal delay={0.4}>
+              <section className="rounded-lg border border-border-subtle bg-bg-surface/70 bg-panel p-6 shadow-card">
+                <OptimizationLoop loop={session.optimizationLoop} />
+              </section>
+            </Reveal>
+
+            <Reveal delay={0.45}>
               <section className="grid gap-6 lg:grid-cols-2">
                 <div className="rounded-lg border border-border-subtle bg-bg-surface/70 bg-panel p-6 shadow-card">
                   <ScopeMap scope={session.scope} />
@@ -185,7 +192,7 @@ export function SessionPage({ session, sessionCount }: SessionPageProps) {
               </section>
             </Reveal>
 
-            <Reveal delay={0.5}>
+            <Reveal delay={0.55}>
               <section className="rounded-lg border border-border-subtle bg-bg-surface/70 bg-panel p-6 shadow-card">
                 <NarrativeSummary paragraphs={session.narrative} />
               </section>

@@ -12,6 +12,7 @@ import type {
   BaselineDelta,
   Diagnosis,
   EvidenceRecord,
+  OptimizationLoop,
   ParsedSession,
   RankedAction,
   RetryAnalysis,
@@ -45,6 +46,56 @@ function truncate(text: string, maxLength = 180): string {
   return `${text.slice(0, maxLength - 1)}…`;
 }
 
+function resolveWastedToolCallRefs(events: SessionEvent[], issues: WasteIssue[]): Set<number> {
+  const eventByIndex = new Map<number, SessionEvent>();
+  const toolCallByUseId = new Map<string, number>();
+  const nearestToolCallBefore = new Map<number, number>();
+  let lastToolCallIndex = -1;
+
+  for (const event of events) {
+    nearestToolCallBefore.set(event.index, lastToolCallIndex);
+    eventByIndex.set(event.index, event);
+    if (event.type === "tool_call") {
+      lastToolCallIndex = event.index;
+      if (event.toolUseId) {
+        toolCallByUseId.set(event.toolUseId, event.index);
+      }
+    }
+  }
+
+  const wastedToolCallRefs = new Set<number>();
+  for (const issue of issues) {
+    for (const ref of issue.evidenceRefs) {
+      const event = eventByIndex.get(ref);
+      if (!event) {
+        continue;
+      }
+      if (event.type === "tool_call") {
+        wastedToolCallRefs.add(event.index);
+        continue;
+      }
+      if (event.type !== "tool_result") {
+        continue;
+      }
+
+      if (event.toolUseId) {
+        const callRef = toolCallByUseId.get(event.toolUseId);
+        if (callRef !== undefined) {
+          wastedToolCallRefs.add(callRef);
+          continue;
+        }
+      }
+
+      const fallbackCallRef = nearestToolCallBefore.get(event.index);
+      if (typeof fallbackCallRef === "number" && fallbackCallRef >= 0) {
+        wastedToolCallRefs.add(fallbackCallRef);
+      }
+    }
+  }
+
+  return wastedToolCallRefs;
+}
+
 function buildWasteAnalysis(events: SessionEvent[]): WasteAnalysis {
   const issues: WasteIssue[] = [
     ...detectRedundantFileReads(events),
@@ -54,7 +105,7 @@ function buildWasteAnalysis(events: SessionEvent[]): WasteAnalysis {
   ];
 
   const totalCalls = events.filter((event) => event.type === "tool_call").length;
-  const wastedCalls = issues.reduce((sum, issue) => sum + issue.wastedCalls, 0);
+  const wastedCalls = resolveWastedToolCallRefs(events, issues).size;
   const wastePercentage = totalCalls === 0 ? 0 : (wastedCalls / totalCalls) * 100;
 
   return {
@@ -253,6 +304,13 @@ function refsForSensitive(scope: ScopeAnalysis, events: SessionEvent[]): number[
     .map((event) => event.index);
 }
 
+function setupEvidenceRefs(events: SessionEvent[], limit = 3): number[] {
+  return events
+    .filter((event) => event.type === "tool_call")
+    .slice(0, limit)
+    .map((event) => event.index);
+}
+
 function pushDiagnosis(diagnoses: Diagnosis[], diagnosis: Diagnosis): void {
   if (diagnosis.evidenceRefs.length === 0) {
     return;
@@ -370,6 +428,17 @@ function buildDiagnoses(input: {
       severity: "low",
       confidence: 0.86,
       evidenceRefs: input.events.filter((event) => event.type === "tool_call").slice(0, 2).map((event) => event.index)
+    });
+  }
+
+  if (input.setup && (!input.setup.mcp.exists || input.setup.mcp.toolCount < 3)) {
+    pushDiagnosis(diagnoses, {
+      id: "mcp-coverage-gap",
+      title: "MCP Coverage Gap",
+      description: "MCP tooling is missing or too thin for this project, increasing manual tool churn.",
+      severity: "high",
+      confidence: 0.8,
+      evidenceRefs: setupEvidenceRefs(input.events)
     });
   }
 
@@ -520,6 +589,24 @@ function buildActions(diagnoses: Diagnosis[]): RankedAction[] {
           steps: ["Run `npx agentgrade init`.", "Verify SessionEnd command in Claude settings."]
         });
         break;
+      case "mcp-coverage-gap":
+        actions.push({
+          id: "action-mcp-baseline",
+          title: "Install a project MCP baseline",
+          why: "Thin MCP setup increases repeated manual reads, shell retries, and context churn.",
+          category: "setup",
+          impact: 9,
+          confidence: diagnosis.confidence,
+          effort: 3,
+          priorityScore: priorityScore(9, diagnosis.confidence, 3),
+          evidenceRefs: diagnosis.evidenceRefs,
+          steps: [
+            "Add `.mcp.json` with at least file, search, and test/run capabilities.",
+            "Restrict tools to least privilege for the project root.",
+            "Re-run similar tasks and compare waste/retry deltas over the next 3 sessions."
+          ]
+        });
+        break;
       case "regression-vs-baseline":
         actions.push({
           id: "action-regression-review",
@@ -545,6 +632,62 @@ function buildActions(diagnoses: Diagnosis[]): RankedAction[] {
 
   actions.sort((left, right) => right.priorityScore - left.priorityScore);
   return actions;
+}
+
+function buildOptimizationLoop(input: {
+  waste: WasteAnalysis;
+  retries: RetryAnalysis;
+  scope: ScopeAnalysis;
+  setup: AnalysisContext["setupSnapshot"];
+  actions: RankedAction[];
+}): OptimizationLoop {
+  const hasMcpGap = input.actions.some((action) => action.id === "action-mcp-baseline");
+  const focusArea: OptimizationLoop["focusArea"] = hasMcpGap
+    ? "setup"
+    : input.waste.wastePercentage >= 20
+      ? "waste"
+      : input.retries.retryRate >= 10
+        ? "retry"
+        : input.scope.outOfScopeFiles.length > 0
+          ? "scope"
+          : "waste";
+
+  const objectiveByFocus: Record<OptimizationLoop["focusArea"], string> = {
+    setup: "Fix MCP coverage first so each session uses the right tools with less manual churn.",
+    waste: "Reduce avoidable tool calls by tightening read/edit/retry discipline.",
+    retry: "Lower repeated failed attempts by enforcing state change before retries.",
+    scope: "Keep edits inside the intended task boundary to prevent drift and wasted calls."
+  };
+
+  const wasteTarget = Number(Math.max(5, input.waste.wastePercentage - (hasMcpGap ? 12 : 8)).toFixed(1));
+  const retryTarget = Number(Math.max(0, input.retries.retryRate - (hasMcpGap ? 6 : 4)).toFixed(1));
+  const topActions = input.actions.slice(0, 3).map((action) => action.id);
+
+  const checklist = [
+    hasMcpGap
+      ? "Create or expand `.mcp.json` for project-specific tools before the next session."
+      : "Apply the highest-priority action before the next similar task.",
+    "Run one focused session on the same task type and avoid changing unrelated setup variables.",
+    "Compare waste% and retry rate after 3 sessions; keep only changes that improve both."
+  ];
+
+  return {
+    focusArea,
+    objective: objectiveByFocus[focusArea],
+    current: {
+      wastePercentage: Number(input.waste.wastePercentage.toFixed(1)),
+      retryRate: Number(input.retries.retryRate.toFixed(1)),
+      mcpConfigured: input.setup?.mcp.exists === true,
+      mcpToolCount: input.setup?.mcp.toolCount ?? 0
+    },
+    target: {
+      wastePercentage: wasteTarget,
+      retryRate: retryTarget,
+      sessions: 3
+    },
+    recommendedActionIds: topActions,
+    checklist
+  };
 }
 
 function sessionDurationMinutes(start: string | null, end: string | null): number {
@@ -582,6 +725,13 @@ export function analyzeParsedSession(
     baselineDelta
   });
   const actions = buildActions(diagnoses);
+  const optimizationLoop = buildOptimizationLoop({
+    waste,
+    retries,
+    scope,
+    setup: context.setupSnapshot ?? null,
+    actions
+  });
   const narrative = generateNarrativeFromAnalysis({
     summary: {
       sessionId: parsed.metadata.sessionId,
@@ -619,6 +769,7 @@ export function analyzeParsedSession(
     narrative,
     diagnoses,
     actions,
+    optimizationLoop,
     evidenceIndex: buildEvidenceIndex(parsed.events),
     setup: context.setupSnapshot ?? null,
     baselineDelta
