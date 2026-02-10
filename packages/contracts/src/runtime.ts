@@ -1,4 +1,4 @@
-import type { ByokRecommendationSet, ProjectArchetype } from "./analysis.js";
+import type { ProjectArchetype } from "./analysis.js";
 
 export interface RuntimeLatestAnalysis {
   filePath: string;
@@ -54,6 +54,10 @@ export interface RuntimeStatusOptions {
   configPath?: string;
 }
 
+export interface DoctorOptions extends RuntimeStatusOptions {
+  online?: boolean;
+}
+
 export interface LaunchWorkbenchOptions {
   projectPath?: string;
   host?: string;
@@ -82,23 +86,4 @@ export interface DoctorReport {
     fail: number;
   };
   healthy: boolean;
-}
-
-export interface RunByokOptions {
-  projectPath?: string;
-  configPath?: string;
-  provider?: ByokProvider;
-  model?: string;
-  write?: boolean;
-}
-
-export interface ByokRunResult {
-  projectPath: string;
-  provider: ByokProvider | null;
-  model: string | null;
-  keyPresent: boolean;
-  byok: ByokRecommendationSet | null;
-  patchApplied: boolean;
-  patchPath: string | null;
-  warnings: string[];
 }

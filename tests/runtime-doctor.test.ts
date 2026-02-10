@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOOK_MARKER } from "../packages/cli/src/hooks/init.js";
 import { runDoctor } from "../packages/cli/src/runtime/doctor.js";
 
@@ -21,6 +21,10 @@ afterEach(async () => {
     }
     await rm(dir, { recursive: true, force: true });
   }
+  delete process.env.AGENTGRADE_OPENAI_API_KEY;
+  delete process.env.AGENTGRADE_ANTHROPIC_API_KEY;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("runtime doctor", () => {
@@ -113,5 +117,35 @@ describe("runtime doctor", () => {
     expect(testCheck?.status).toBe("pass");
     expect(mcpCheck?.status).toBe("pass");
     expect(report.summary.fail).toBe(0);
+  });
+
+  it("reports online check as warn when no BYOK key is configured", async () => {
+    const projectPath = await makeTempDir("agentgrade-doctor-online-missing-key-");
+
+    const report = await runDoctor({
+      projectPath,
+      online: true
+    });
+    const onlineCheck = report.checks.find((check) => check.id === "byok-provider-online");
+
+    expect(onlineCheck?.status).toBe("warn");
+    expect(onlineCheck?.message).toContain("skipped");
+  });
+
+  it("runs live openai provider check when doctor --online is enabled", async () => {
+    const projectPath = await makeTempDir("agentgrade-doctor-online-openai-");
+    process.env.AGENTGRADE_OPENAI_API_KEY = "sk-test";
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const report = await runDoctor({
+      projectPath,
+      online: true
+    });
+    const onlineCheck = report.checks.find((check) => check.id === "byok-provider-online-openai");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onlineCheck?.status).toBe("pass");
+    expect(onlineCheck?.message).toContain("validated");
   });
 });

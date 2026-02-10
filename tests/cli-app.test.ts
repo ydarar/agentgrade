@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ByokRunResult, DoctorReport, RuntimeStatus } from "../packages/contracts/src/index.js";
+import type { DoctorReport, RuntimeStatus } from "../packages/contracts/src/index.js";
 import { createCliProgram, runCli } from "../packages/cli/src/cli-app.js";
 
 function buildStatus(): RuntimeStatus {
@@ -69,59 +69,6 @@ function buildDoctorReport(failCount = 0): DoctorReport {
   };
 }
 
-function buildByokResult(): ByokRunResult {
-  return {
-    projectPath: "/tmp/project",
-    provider: "anthropic",
-    model: "claude-sonnet-4-5",
-    keyPresent: true,
-    byok: {
-      generatedAt: "2026-02-10T12:00:00.000Z",
-      provider: "anthropic",
-      model: "claude-sonnet-4-5",
-      registrySource: "https://registry.modelcontextprotocol.io/v0/servers",
-      projectInference: {
-        archetype: "web_app",
-        confidence: 0.79,
-        signals: [],
-        ambiguities: []
-      },
-      capabilityGaps: [
-        {
-          capability: "test_run_debug",
-          reason: "Need a tighter validation loop.",
-          severity: "medium"
-        }
-      ],
-      core: [
-        {
-          registryId: "filesystem",
-          name: "Filesystem MCP",
-          tier: "core",
-          reason: "Baseline file operations.",
-          expectedImpact: 8,
-          confidence: 0.84,
-          capabilities: ["code_read_search"],
-          riskLevel: "low",
-          sourceUrl: null
-        }
-      ],
-      highLeverage: [],
-      optional: [],
-      suppressedDueToLowConfidence: false,
-      missingCapabilities: [],
-      degradedReason: null,
-      configPatchPreview: {
-        targetPath: "/tmp/project/.mcp.json",
-        operations: []
-      }
-    },
-    patchApplied: false,
-    patchPath: null,
-    warnings: []
-  };
-}
-
 describe("cli app", () => {
   beforeEach(() => {
     process.exitCode = 0;
@@ -135,7 +82,6 @@ describe("cli app", () => {
     expect(help).toContain("init");
     expect(help).toContain("status");
     expect(help).toContain("doctor");
-    expect(help).toContain("byok");
     expect(help).toContain("web");
     expect(help).toContain("uninstall");
     expect(help).not.toContain("hook-session-end");
@@ -146,62 +92,6 @@ describe("cli app", () => {
     const help = program.helpInformation();
 
     expect(help).toContain("-V, --version");
-  });
-
-  it("runs byok and prints text output", async () => {
-    const logs: string[] = [];
-    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
-      logs.push(String(value));
-    });
-    const runByok = vi.fn(async () => buildByokResult());
-    const program = createCliProgram({
-      dependencies: {
-        runByok
-      }
-    });
-
-    await program.parseAsync(["node", "agentgrade", "byok", "--project", "/tmp/project"]);
-
-    expect(runByok).toHaveBeenCalledWith({
-      projectPath: "/tmp/project",
-      configPath: undefined,
-      provider: undefined,
-      model: undefined,
-      write: false
-    });
-    expect(logs.join("\n")).toContain("Archetype: web_app");
-  });
-
-  it("does not fail byok command when key is missing", async () => {
-    const logs: string[] = [];
-    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
-      logs.push(String(value));
-    });
-    const runByok = vi.fn(async (): Promise<ByokRunResult> => ({
-      projectPath: "/tmp/project",
-      provider: null,
-      model: null,
-      keyPresent: false,
-      byok: {
-        ...buildByokResult().byok!,
-        provider: null,
-        model: null,
-        degradedReason: "Heuristic recommendation mode is active."
-      },
-      patchApplied: false,
-      patchPath: null,
-      warnings: ["No key found; heuristic mode enabled."]
-    }));
-    const program = createCliProgram({
-      dependencies: {
-        runByok
-      }
-    });
-
-    await program.parseAsync(["node", "agentgrade", "byok", "--project", "/tmp/project"]);
-
-    expect(process.exitCode).toBe(0);
-    expect(logs.join("\n")).toContain("Heuristic recommendation mode");
   });
 
   it("runs status and prints JSON output", async () => {
@@ -262,10 +152,30 @@ describe("cli app", () => {
 
     expect(runDoctor).toHaveBeenCalledWith({
       projectPath: "/tmp/project",
-      configPath: undefined
+      configPath: undefined,
+      online: false
     });
     expect(process.exitCode).toBe(1);
     expect(logs.join("\n")).toContain("\"fail\": 1");
+  });
+
+  it("passes doctor --online through to runtime", async () => {
+    const runDoctor = vi.fn(async () => buildDoctorReport(0));
+    const program = createCliProgram({
+      dependencies: {
+        runDoctor
+      }
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await program.parseAsync(["node", "agentgrade", "doctor", "--online"]);
+
+    expect(runDoctor).toHaveBeenCalledWith({
+      projectPath: undefined,
+      configPath: undefined,
+      online: true
+    });
+    expect(process.exitCode).toBe(0);
   });
 
   it("handles doctor failures with non-zero exit code", async () => {
@@ -391,6 +301,89 @@ describe("cli app", () => {
     expect(installSessionEndHook).toHaveBeenCalledWith({
       configPath: "/tmp/settings.json"
     });
+  });
+
+  it("supports init --set-api with provider and api key flags", async () => {
+    const installSessionEndHook = vi.fn(async () => ({
+      configPath: "/tmp/settings.json",
+      command: "node hook-runner.js",
+      changed: false
+    }));
+    const configureByokProject = vi.fn(async () => ({
+      path: "/tmp/project/.agentgrade/byok.env",
+      updatedKeys: ["AGENTGRADE_LLM_PROVIDER", "AGENTGRADE_OPENAI_API_KEY"]
+    }));
+    const askConfirmation = vi.fn(async () => "no");
+    const program = createCliProgram({
+      askConfirmation,
+      dependencies: {
+        buildSessionEndHookCommand: () => "node hook-runner.js",
+        installSessionEndHook,
+        configureByokProject
+      }
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await program.parseAsync([
+      "node",
+      "agentgrade",
+      "init",
+      "--yes",
+      "--set-api",
+      "--project",
+      "/tmp/project",
+      "--provider",
+      "openai",
+      "--api-key",
+      "sk-test"
+    ]);
+
+    expect(askConfirmation).not.toHaveBeenCalled();
+    expect(configureByokProject).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      provider: "openai",
+      apiKey: "sk-test",
+      model: undefined
+    });
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("fails init --set-api in non-interactive mode when provider is missing", async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((value?: unknown) => {
+      errors.push(String(value));
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const configureByokProject = vi.fn(async () => ({
+      path: "/tmp/project/.agentgrade/byok.env",
+      updatedKeys: []
+    }));
+    const installSessionEndHook = vi.fn(async () => ({
+      configPath: "/tmp/settings.json",
+      command: "node hook-runner.js",
+      changed: false
+    }));
+    const program = createCliProgram({
+      dependencies: {
+        configureByokProject,
+        installSessionEndHook,
+        buildSessionEndHookCommand: () => "node hook-runner.js"
+      }
+    });
+
+    await program.parseAsync([
+      "node",
+      "agentgrade",
+      "init",
+      "--yes",
+      "--set-api",
+      "--api-key",
+      "sk-test"
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    expect(configureByokProject).not.toHaveBeenCalled();
+    expect(errors.join("\n")).toContain("BYOK provider is required in non-interactive mode");
   });
 
   it("handles init failures with non-zero exit code", async () => {

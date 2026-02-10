@@ -1,6 +1,7 @@
 import path from "node:path";
 import { buildSetupSnapshot } from "../setup/index.js";
-import type { DoctorCheck, DoctorReport, RuntimeStatusOptions } from "../types/index.js";
+import type { ByokProvider, DoctorCheck, DoctorOptions, DoctorReport } from "../types/index.js";
+import { loadByokEnvironment, resolveByokConfig } from "../byok/index.js";
 import { getAgentgradeStatus } from "./status.js";
 
 function addCheck(checks: DoctorCheck[], check: DoctorCheck): void {
@@ -23,7 +24,138 @@ function summarize(checks: DoctorCheck[]): { pass: number; warn: number; fail: n
   return summary;
 }
 
-export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<DoctorReport> {
+interface ProviderConnectivityResult {
+  provider: ByokProvider;
+  ok: boolean;
+  statusCode: number | null;
+  detail: string | null;
+}
+
+function sanitizeDetail(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+async function readFailureDetail(response: Response): Promise<string | null> {
+  try {
+    const text = await response.text();
+    if (!text || text.trim().length === 0) {
+      return null;
+    }
+    return sanitizeDetail(text).slice(0, 240);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 10_000): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function checkOpenAiConnectivity(apiKey: string): Promise<ProviderConnectivityResult> {
+  try {
+    const response = await fetchWithTimeout("https://api.openai.com/v1/models?limit=1", {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${apiKey}`
+      }
+    });
+    if (response.ok) {
+      return {
+        provider: "openai",
+        ok: true,
+        statusCode: response.status,
+        detail: null
+      };
+    }
+    return {
+      provider: "openai",
+      ok: false,
+      statusCode: response.status,
+      detail: await readFailureDetail(response)
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      provider: "openai",
+      ok: false,
+      statusCode: null,
+      detail: sanitizeDetail(message)
+    };
+  }
+}
+
+async function checkAnthropicConnectivity(apiKey: string): Promise<ProviderConnectivityResult> {
+  try {
+    const response = await fetchWithTimeout("https://api.anthropic.com/v1/models?limit=1", {
+      method: "GET",
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01"
+      }
+    });
+    if (response.ok) {
+      return {
+        provider: "anthropic",
+        ok: true,
+        statusCode: response.status,
+        detail: null
+      };
+    }
+    return {
+      provider: "anthropic",
+      ok: false,
+      statusCode: response.status,
+      detail: await readFailureDetail(response)
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      provider: "anthropic",
+      ok: false,
+      statusCode: null,
+      detail: sanitizeDetail(message)
+    };
+  }
+}
+
+async function checkProviderConnectivity(provider: ByokProvider, apiKey: string): Promise<ProviderConnectivityResult> {
+  if (provider === "openai") {
+    return checkOpenAiConnectivity(apiKey);
+  }
+  return checkAnthropicConnectivity(apiKey);
+}
+
+function formatConnectivityMessage(result: ProviderConnectivityResult): string {
+  if (result.ok) {
+    return `${result.provider} provider key validated with live API check.`;
+  }
+  if (result.statusCode !== null) {
+    return `${result.provider} provider connectivity failed (HTTP ${result.statusCode}).`;
+  }
+  return `${result.provider} provider connectivity failed before receiving a response.`;
+}
+
+function formatConnectivityRecommendation(result: ProviderConnectivityResult): string | null {
+  if (result.ok) {
+    return null;
+  }
+  const base = `Update the ${result.provider} key with \`agentgrade init --set-api --provider ${result.provider}\`, then re-run \`agentgrade doctor --online\`.`;
+  if (result.detail && result.detail.length > 0) {
+    return `${base} Detail: ${result.detail}`;
+  }
+  return base;
+}
+
+export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorReport> {
   const projectPath = path.resolve(options.projectPath ?? process.cwd());
   const status = await getAgentgradeStatus({
     projectPath,
@@ -113,7 +245,7 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
       : "No BYOK API key detected for OpenAI or Anthropic.",
     recommendation: status.byok.available
       ? null
-      : "Set AGENTGRADE_OPENAI_API_KEY or AGENTGRADE_ANTHROPIC_API_KEY to enable LLM intelligence."
+      : "Run `agentgrade init --set-api` to save a provider key locally, or set AGENTGRADE_OPENAI_API_KEY / AGENTGRADE_ANTHROPIC_API_KEY."
   });
 
   addCheck(checks, {
@@ -124,8 +256,45 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
       : "No default BYOK provider is available because no provider key was detected.",
     recommendation: status.byok.defaultProvider
       ? null
-      : "Configure one provider key, or pass --provider explicitly when running `agentgrade byok`."
+      : "Configure one provider key with `agentgrade init --set-api`."
   });
+
+  if (options.online) {
+    const env = await loadByokEnvironment(projectPath);
+    const providerConfigs = [
+      resolveByokConfig({ provider: "anthropic", env }),
+      resolveByokConfig({ provider: "openai", env })
+    ];
+    const availableProviders: Array<{ provider: ByokProvider; apiKey: string }> = [];
+    for (const providerConfig of providerConfigs) {
+      if (!providerConfig.provider || !providerConfig.apiKey) {
+        continue;
+      }
+      availableProviders.push({
+        provider: providerConfig.provider,
+        apiKey: providerConfig.apiKey
+      });
+    }
+
+    if (availableProviders.length === 0) {
+      addCheck(checks, {
+        id: "byok-provider-online",
+        status: "warn",
+        message: "Online BYOK provider check skipped because no provider key is configured.",
+        recommendation: "Configure a provider key with `agentgrade init --set-api` and re-run with `--online`."
+      });
+    } else {
+      for (const providerConfig of availableProviders) {
+        const connectivity = await checkProviderConnectivity(providerConfig.provider, providerConfig.apiKey);
+        addCheck(checks, {
+          id: `byok-provider-online-${providerConfig.provider}`,
+          status: connectivity.ok ? "pass" : "fail",
+          message: formatConnectivityMessage(connectivity),
+          recommendation: formatConnectivityRecommendation(connectivity)
+        });
+      }
+    }
+  }
 
   const latest = status.analyses.latest;
   if (latest && (latest.grade === "D" || latest.grade === "F")) {
@@ -162,14 +331,14 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
       recommendation:
         latest.byokRecommendationCount > 0
           ? null
-          : "Run `agentgrade byok` to generate MCP recommendations from provider-backed analysis."
+          : "Run another Claude session after `agentgrade init`; the SessionEnd hook writes recommendations automatically."
     });
   } else {
     addCheck(checks, {
       id: "byok-recommendations-ready",
       status: "warn",
       message: "No BYOK recommendation artifact was found in the latest analysis.",
-      recommendation: "Generate recommendations with `agentgrade byok`."
+      recommendation: "Run a Claude session so the SessionEnd hook can generate recommendations."
     });
   }
 
@@ -181,14 +350,14 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
       recommendation:
         latest.byokConfidence >= 0.65
           ? null
-          : "Confidence is low; collect more representative sessions or run BYOK after a concrete task transcript."
+          : "Confidence is low; collect more representative sessions and run a concrete task transcript."
     });
   } else {
     addCheck(checks, {
       id: "byok-inference-confidence",
       status: "warn",
       message: "BYOK inference confidence is not available yet.",
-      recommendation: "Run `agentgrade byok` to produce a confidence-scored archetype inference."
+      recommendation: "Run a Claude session to generate an analysis with confidence-scored project inference."
     });
   }
 

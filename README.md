@@ -60,6 +60,10 @@ export AGENTGRADE_WORKBENCH_DIR=/absolute/path/to/workbench
    ```bash
    agentgrade init
    ```
+   Optional: add a BYOK key during init (recommended, not required):
+   ```bash
+   agentgrade init --set-api
+   ```
 3. Run coding sessions in Claude Code.
 4. Inspect runtime health:
    ```bash
@@ -85,6 +89,11 @@ export AGENTGRADE_WORKBENCH_DIR=/absolute/path/to/workbench
 ### `agentgrade init`
 
 - `--config <path>`: custom Claude settings JSON path (default: `~/.claude/settings.json`)
+- `--project <path>`: project path for BYOK setup (default: current directory)
+- `--set-api`: configure/update project-local BYOK key
+- `--provider <provider>`: BYOK provider (`openai` or `anthropic`)
+- `--api-key <key>`: BYOK API key (prefer interactive hidden input over shell history)
+- `--model <id>`: provider model override
 - `-y, --yes`: skip confirmation prompt
 
 ### `agentgrade uninstall`
@@ -101,6 +110,7 @@ export AGENTGRADE_WORKBENCH_DIR=/absolute/path/to/workbench
 
 - `--project <path>`: project path
 - `--config <path>`: custom Claude settings path
+- `--online`: run live OpenAI/Anthropic provider connectivity checks
 
 ### `agentgrade web`
 
@@ -121,6 +131,7 @@ Agentgrade is local-first by default.
 
 ```text
 <project>/.agentgrade/
+  byok.env        # optional BYOK provider/model/key overrides (local project only)
   sessions/       # per-session analysis JSON files
   projects/       # rolling baseline summaries per project
   hook-events.jsonl

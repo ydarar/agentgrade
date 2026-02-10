@@ -59,14 +59,13 @@ export type {
 } from "./parser.js";
 export type {
   ByokProvider,
-  ByokRunResult,
   ByokProviderStatus,
+  DoctorOptions,
   LaunchWorkbenchOptions,
   RuntimeByokStatus,
   DoctorCheck,
   DoctorCheckStatus,
   DoctorReport,
-  RunByokOptions,
   RuntimeLatestAnalysis,
   RuntimeStatus,
   RuntimeStatusOptions

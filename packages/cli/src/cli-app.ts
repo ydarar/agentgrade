@@ -12,12 +12,11 @@ import {
   installSessionEndHook,
   launchWorkbench,
   configureByokProject,
-  runByok,
   runDoctor,
   runSessionEndHook,
   uninstallSessionEndHook
 } from "./runtime/index.js";
-import type { ByokProvider, ByokRunResult } from "./types/index.js";
+import type { ByokProvider } from "./types/index.js";
 
 const requireFromHere = createRequire(import.meta.url);
 const cliPackageJson = requireFromHere("../package.json") as {
@@ -29,6 +28,10 @@ interface InitCommandOptions {
   config?: string;
   project?: string;
   yes?: boolean;
+  setApi?: boolean;
+  provider?: ByokProvider;
+  apiKey?: string;
+  model?: string;
 }
 
 interface StatusCommandOptions {
@@ -45,17 +48,11 @@ interface WebCommandOptions {
   mock?: boolean;
 }
 
-interface ByokCommandOptions {
-  project?: string;
-  config?: string;
-  provider?: ByokProvider;
-  model?: string;
-  format?: "json" | "text";
-  write?: boolean;
-  yes?: boolean;
+interface DoctorCommandOptions extends StatusCommandOptions {
+  online?: boolean;
 }
 
-type AskConfirmation = (prompt: string) => Promise<string>;
+type AskInput = (prompt: string) => Promise<string>;
 
 interface CliDependencies {
   buildSessionEndHookCommand: typeof buildSessionEndHookCommand;
@@ -66,7 +63,6 @@ interface CliDependencies {
   getAgentgradeStatus: typeof getAgentgradeStatus;
   runDoctor: typeof runDoctor;
   configureByokProject: typeof configureByokProject;
-  runByok: typeof runByok;
   launchWorkbench: typeof launchWorkbench;
 }
 
@@ -79,12 +75,12 @@ const defaultDependencies: CliDependencies = {
   getAgentgradeStatus,
   runDoctor,
   configureByokProject,
-  runByok,
   launchWorkbench
 };
 
 export interface CreateCliProgramOptions {
-  askConfirmation?: AskConfirmation;
+  askConfirmation?: AskInput;
+  askSecret?: AskInput;
   dependencies?: Partial<CliDependencies>;
 }
 
@@ -98,6 +94,72 @@ async function defaultAskConfirmation(prompt: string): Promise<string> {
   } finally {
     rl.close();
   }
+}
+
+async function defaultAskSecret(prompt: string): Promise<string> {
+  const input = process.stdin;
+  const output = process.stdout;
+  if (!(input.isTTY === true && output.isTTY === true && typeof input.setRawMode === "function")) {
+    return defaultAskConfirmation(prompt);
+  }
+
+  return new Promise((resolve, reject) => {
+    const characters: string[] = [];
+    const wasRaw = input.isRaw === true;
+
+    const cleanup = () => {
+      input.off("data", onData);
+      if (!wasRaw) {
+        input.setRawMode(false);
+      }
+      input.pause();
+    };
+
+    const finish = (value: string) => {
+      cleanup();
+      output.write("\n");
+      resolve(value);
+    };
+
+    const fail = (message: string) => {
+      cleanup();
+      output.write("\n");
+      reject(new Error(message));
+    };
+
+    const onData = (chunk: Buffer | string) => {
+      const value = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      for (const char of value) {
+        if (char === "\r" || char === "\n") {
+          finish(characters.join(""));
+          return;
+        }
+        if (char === "\u0003") {
+          fail("Input cancelled.");
+          return;
+        }
+        if (char === "\u007f" || char === "\b") {
+          if (characters.length > 0) {
+            characters.pop();
+          }
+          continue;
+        }
+        if (char === "\u001b") {
+          continue;
+        }
+        if (char >= " ") {
+          characters.push(char);
+        }
+      }
+    };
+
+    output.write(prompt);
+    if (!wasRaw) {
+      input.setRawMode(true);
+    }
+    input.resume();
+    input.on("data", onData);
+  });
 }
 
 function printInitPlan(configPath: string, command: string): void {
@@ -134,62 +196,17 @@ function parseByokProvider(value: string): ByokProvider {
   throw new Error("Provider must be one of: openai, anthropic.");
 }
 
-function parseByokFormat(value: string): "json" | "text" {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "json" || normalized === "text") {
-    return normalized;
-  }
-  throw new Error("Format must be one of: json, text.");
-}
-
-function byokRecommendationCount(result: ByokRunResult): number {
-  if (!result.byok) {
-    return 0;
-  }
-  return result.byok.core.length + result.byok.highLeverage.length + result.byok.optional.length;
-}
-
-function printByokText(result: ByokRunResult): void {
-  console.log(`Project: ${result.projectPath}`);
-  console.log(`Provider: ${result.provider ?? "none"}`);
-  console.log(`Model: ${result.model ?? "n/a"}`);
-  console.log(`Key present: ${result.keyPresent ? "yes" : "no"}`);
-  if (!result.byok) {
-    console.log("No BYOK recommendation payload was produced.");
-  } else {
-    console.log(
-      `Archetype: ${result.byok.projectInference.archetype} (${result.byok.projectInference.confidence.toFixed(2)})`
-    );
-    console.log(`Recommendations: ${byokRecommendationCount(result)}`);
-    console.log(
-      `Tier counts: core=${result.byok.core.length}, high_leverage=${result.byok.highLeverage.length}, optional=${result.byok.optional.length}`
-    );
-    if (result.byok.degradedReason) {
-      console.log(`Degraded: ${result.byok.degradedReason}`);
-    }
-    if (result.byok.configPatchPreview) {
-      console.log(`Patch target: ${result.byok.configPatchPreview.targetPath}`);
-      console.log(`Patch operations: ${result.byok.configPatchPreview.operations.length}`);
-    }
-  }
-  if (result.patchApplied) {
-    console.log(`Applied MCP patch: ${result.patchPath}`);
-  }
-  for (const warning of result.warnings) {
-    console.log(`Warning: ${warning}`);
-  }
-}
-
-function parseSetupProvider(value: string): ByokProvider | null {
+function parseSetupProvider(value: string): ByokProvider | undefined {
   const normalized = value.trim().toLowerCase();
   if (normalized === "openai" || normalized === "anthropic") {
     return normalized;
   }
-  return null;
+  return undefined;
 }
 
 export function createCliProgram(options: CreateCliProgramOptions = {}): Command {
   const askConfirmation = options.askConfirmation ?? defaultAskConfirmation;
+  const askSecret = options.askSecret ?? defaultAskSecret;
   const deps: CliDependencies = {
     ...defaultDependencies,
     ...(options.dependencies ?? {})
@@ -203,19 +220,23 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
     .description("Install/update Claude Code SessionEnd hook")
     .option("--config <path>", "Custom Claude settings JSON path")
     .option("--project <path>", "Project path for optional BYOK setup (default: current directory)")
+    .option("--set-api", "Configure/update BYOK API key for this project")
+    .option("--provider <provider>", "BYOK provider (openai|anthropic)", parseByokProvider)
+    .option("--api-key <key>", "BYOK API key value (discouraged in shell history)")
+    .option("--model <id>", "Model ID override for selected provider")
     .option("-y, --yes", "Skip confirmation prompt")
     .action(async (options: InitCommandOptions) => {
       const configPath = options.config ?? deps.getDefaultClaudeSettingsPath();
       const projectPath = options.project ?? process.cwd();
       const command = deps.buildSessionEndHookCommand();
+      const context = {
+        inputIsTTY: process.stdin.isTTY === true,
+        outputIsTTY: process.stdout.isTTY === true
+      };
 
       printInitPlan(configPath, command);
 
       if (!options.yes) {
-        const context = {
-          inputIsTTY: process.stdin.isTTY === true,
-          outputIsTTY: process.stdout.isTTY === true
-        };
         const accepted = await confirmProceed("Proceed with this change? [y/N] ", context, askConfirmation);
         const abortReason = getAbortReason({
           accepted,
@@ -241,40 +262,78 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
           console.log(`No changes made: hook already configured in ${result.configPath}`);
         }
 
-        if (!options.yes) {
-          const context = {
-            inputIsTTY: process.stdin.isTTY === true,
-            outputIsTTY: process.stdout.isTTY === true
-          };
-          const configureByokNow = await confirmProceed(
+        let shouldConfigureByok = options.setApi === true;
+        if (!shouldConfigureByok && !options.yes) {
+          shouldConfigureByok = await confirmProceed(
             "Configure a BYOK provider key for this project now? [y/N] ",
             context,
             askConfirmation
           );
-          if (configureByokNow) {
+        }
+
+        if (shouldConfigureByok) {
+          let provider = options.provider;
+          if (!provider) {
+            if (!(context.inputIsTTY && context.outputIsTTY)) {
+              if (options.setApi) {
+                console.error("Init failed: BYOK provider is required in non-interactive mode. Pass --provider.");
+                process.exitCode = 1;
+                return;
+              }
+              console.log("Skipped BYOK setup in non-interactive mode.");
+              return;
+            }
             const providerInput = await askConfirmation("Provider [openai|anthropic]: ");
-            const provider = parseSetupProvider(providerInput);
+            provider = parseSetupProvider(providerInput);
             if (!provider) {
-              console.log("Skipped BYOK setup: provider must be openai or anthropic.");
+              if (options.setApi) {
+                console.error("Init failed: provider must be openai or anthropic.");
+                process.exitCode = 1;
+              } else {
+                console.log("Skipped BYOK setup: provider must be openai or anthropic.");
+              }
               return;
             }
-
-            const key = (await askConfirmation(`${provider} API key (input visible): `)).trim();
-            if (key.length === 0) {
-              console.log("Skipped BYOK setup: no key entered.");
-              return;
-            }
-
-            const model = (await askConfirmation("Model override (optional, Enter for default): ")).trim();
-            const setupResult = await deps.configureByokProject({
-              projectPath,
-              provider,
-              apiKey: key,
-              model: model.length > 0 ? model : undefined
-            });
-            console.log(`Saved BYOK config to ${setupResult.path}`);
-            console.log("BYOK keys are recommended for higher-confidence analysis, not required.");
           }
+
+          let key = (options.apiKey ?? "").trim();
+          if (key.length === 0) {
+            if (!(context.inputIsTTY && context.outputIsTTY)) {
+              if (options.setApi) {
+                console.error("Init failed: BYOK API key is required in non-interactive mode. Pass --api-key.");
+                process.exitCode = 1;
+                return;
+              }
+              console.log("Skipped BYOK setup in non-interactive mode.");
+              return;
+            }
+            try {
+              key = (await askSecret(`${provider} API key (input hidden): `)).trim();
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              console.error(`Init failed: ${message}`);
+              process.exitCode = 1;
+              return;
+            }
+            if (key.length === 0) {
+              if (options.setApi) {
+                console.error("Init failed: no API key entered.");
+                process.exitCode = 1;
+              } else {
+                console.log("Skipped BYOK setup: no key entered.");
+              }
+              return;
+            }
+          }
+
+          const setupResult = await deps.configureByokProject({
+            projectPath,
+            provider,
+            apiKey: key,
+            model: options.model
+          });
+          console.log(`Saved BYOK config to ${setupResult.path}`);
+          console.log("BYOK keys are recommended for higher-confidence analysis, not required.");
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -307,11 +366,13 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
     .description("Run setup diagnostics for hook-based background analysis")
     .option("--project <path>", "Project path to inspect")
     .option("--config <path>", "Custom Claude settings JSON path")
-    .action(async (options: StatusCommandOptions) => {
+    .option("--online", "Run live BYOK provider connectivity checks")
+    .action(async (options: DoctorCommandOptions) => {
       try {
         const report = await deps.runDoctor({
           projectPath: options.project,
-          configPath: options.config
+          configPath: options.config,
+          online: options.online === true
         });
         printJson(report);
         if (report.summary.fail > 0) {
@@ -320,60 +381,6 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Doctor failed: ${message}`);
-        process.exitCode = 1;
-      }
-    });
-
-  program
-    .command("byok")
-    .description("Run provider-keyed LLM intelligence and MCP recommendations")
-    .option("--project <path>", "Project path to inspect")
-    .option("--config <path>", "Custom Claude settings JSON path")
-    .option("--provider <provider>", "Provider to use (openai|anthropic)", parseByokProvider)
-    .option("--model <id>", "Model ID override for the selected provider")
-    .option("--format <format>", "Output format (json|text)", parseByokFormat, "text")
-    .option("--write", "Write MCP patch preview to config")
-    .option("-y, --yes", "Skip confirmation prompt for --write")
-    .action(async (options: ByokCommandOptions) => {
-      if (options.write && !options.yes) {
-        const context = {
-          inputIsTTY: process.stdin.isTTY === true,
-          outputIsTTY: process.stdout.isTTY === true
-        };
-        const accepted = await confirmProceed("Apply MCP patch preview to disk? [y/N] ", context, askConfirmation);
-        const abortReason = getAbortReason({
-          accepted,
-          context
-        });
-        if (abortReason) {
-          if (abortReason === "non_interactive") {
-            console.error("BYOK write aborted in non-interactive mode. Re-run with --yes to apply.");
-            process.exitCode = 1;
-            return;
-          }
-          console.log("BYOK write cancelled. No files were changed.");
-          return;
-        }
-      }
-
-      try {
-        const result = await deps.runByok({
-          projectPath: options.project,
-          configPath: options.config,
-          provider: options.provider,
-          model: options.model,
-          write: options.write === true
-        });
-
-        if (options.format === "json") {
-          printJson(result);
-        } else {
-          printByokText(result);
-        }
-
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`BYOK failed: ${message}`);
         process.exitCode = 1;
       }
     });
