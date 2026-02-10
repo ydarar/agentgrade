@@ -11,7 +11,10 @@
     "build": "npm run build --workspace packages/contracts && npm run build --workspace packages/core && npm run build --workspace packages/cli",
     "typecheck": "npm run typecheck --workspace packages/contracts && npm run typecheck --workspace packages/core && npm run typecheck --workspace packages/cli",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "release:check": "npm run typecheck && npm test && npm run build",
+    "release:version": "npm version patch --workspace packages/contracts --workspace packages/core --workspace packages/cli",
+    "release:publish": "npm run release:check && npm publish --workspace packages/contracts --access public && npm publish --workspace packages/core --access public && npm publish --workspace packages/cli --access public"
   },
   "engines": {
     "node": ">=20"

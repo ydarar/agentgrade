@@ -134,7 +134,10 @@ describe("runtime status", () => {
     expect(status.analyses.total).toBe(2);
     expect(status.analyses.latest?.sessionId).toBe("sess-new");
     expect(status.analyses.latest?.grade).toBe("C");
+    expect(status.analyses.latest?.byokArchetype).toBeNull();
+    expect(status.analyses.latest?.byokRecommendationCount).toBe(0);
     expect(status.baselines.total).toBe(1);
+    expect(status.byok.providers.openai.model.length).toBeGreaterThan(0);
   });
 
   it("handles malformed analysis files gracefully", async () => {
@@ -151,5 +154,7 @@ describe("runtime status", () => {
     expect(status.analyses.latest?.sessionId).toBe("sess-bad");
     expect(status.analyses.latest?.grade).toBeNull();
     expect(status.analyses.latest?.overallScore).toBeNull();
+    expect(status.analyses.latest?.byokConfidence).toBeNull();
+    expect(status.byok.providers.anthropic.model.length).toBeGreaterThan(0);
   });
 });

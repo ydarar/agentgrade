@@ -1,6 +1,7 @@
 import path from "node:path";
 import { normalizeEvents } from "../normalize/index.js";
 import type { AssistantMessageEvent, ParseInput, ParsedSession, SessionEvent, UserMessageEvent } from "../types/index.js";
+import { logParserDebug } from "./debug.js";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -78,6 +79,10 @@ export async function parseOpenClawSession(input: ParseInput): Promise<ParsedSes
       });
     }
   });
+
+  if (malformedLines > 0) {
+    logParserDebug(`OpenClaw parser skipped ${malformedLines} malformed JSONL line(s).`);
+  }
 
   const normalizedEvents = normalizeEvents(events);
   const sourcePath = "path" in input ? input.path : input.sourcePath ?? null;

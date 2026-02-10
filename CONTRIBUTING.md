@@ -45,6 +45,16 @@ Use short Conventional Commits:
 - `chore: ...`
 - `refactor: ...`
 
+## Release Workflow
+
+- Keep package versions in lockstep across `packages/contracts`, `packages/core`, and `packages/cli`.
+- Record user-visible changes in `CHANGELOG.md`.
+- Use:
+  - `npm run release:version` to bump workspace package versions together.
+  - `npm run release:check` before publish.
+  - `npm run release:publish` for manual npm publishing.
+- Optional automation is available via `.github/workflows/release.yml`.
+
 ## Architecture Expectations
 
 - Keep CLI and workbench boundaries strict.

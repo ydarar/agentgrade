@@ -126,6 +126,7 @@ describe("efficiency analyzer", () => {
     expect(result.optimizationLoop.focusArea).toBe("setup");
     expect(result.optimizationLoop.current.mcpConfigured).toBe(false);
     expect(result.optimizationLoop.recommendedActionIds.length).toBeGreaterThan(0);
+    expect(result.byok).toBeNull();
     for (let index = 1; index < result.actions.length; index += 1) {
       expect(result.actions[index - 1]!.priorityScore).toBeGreaterThanOrEqual(
         result.actions[index]!.priorityScore

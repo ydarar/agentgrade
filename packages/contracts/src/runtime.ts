@@ -1,3 +1,5 @@
+import type { ByokRecommendationSet, ProjectArchetype } from "./analysis.js";
+
 export interface RuntimeLatestAnalysis {
   filePath: string;
   modifiedAt: string;
@@ -7,6 +9,25 @@ export interface RuntimeLatestAnalysis {
   wastePercentage: number | null;
   retryRate: number | null;
   endedAt: string | null;
+  byokArchetype: ProjectArchetype | null;
+  byokConfidence: number | null;
+  byokRecommendationCount: number | null;
+}
+
+export type ByokProvider = "openai" | "anthropic";
+
+export interface ByokProviderStatus {
+  keyPresent: boolean;
+  model: string;
+}
+
+export interface RuntimeByokStatus {
+  available: boolean;
+  defaultProvider: ByokProvider | null;
+  providers: {
+    openai: ByokProviderStatus;
+    anthropic: ByokProviderStatus;
+  };
 }
 
 export interface RuntimeStatus {
@@ -25,6 +46,7 @@ export interface RuntimeStatus {
   baselines: {
     total: number;
   };
+  byok: RuntimeByokStatus;
 }
 
 export interface RuntimeStatusOptions {
@@ -60,4 +82,23 @@ export interface DoctorReport {
     fail: number;
   };
   healthy: boolean;
+}
+
+export interface RunByokOptions {
+  projectPath?: string;
+  configPath?: string;
+  provider?: ByokProvider;
+  model?: string;
+  write?: boolean;
+}
+
+export interface ByokRunResult {
+  projectPath: string;
+  provider: ByokProvider | null;
+  model: string | null;
+  keyPresent: boolean;
+  byok: ByokRecommendationSet | null;
+  patchApplied: boolean;
+  patchPath: string | null;
+  warnings: string[];
 }

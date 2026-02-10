@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { resolveRuntimeByokStatus } from "../byok/index.js";
 import { buildSetupSnapshot } from "../setup/index.js";
 import type {
   RuntimeLatestAnalysis,
@@ -71,6 +72,13 @@ async function readLatestAnalysis(file: AnalysisFileInfo): Promise<RuntimeLatest
     const scores = isObject(parsed.scores) ? parsed.scores : null;
     const waste = isObject(parsed.waste) ? parsed.waste : null;
     const retries = isObject(parsed.retries) ? parsed.retries : null;
+    const byok = isObject(parsed.byok) ? parsed.byok : null;
+    const projectInference = byok && isObject(byok.projectInference) ? byok.projectInference : null;
+    const byokArchetype = asString(projectInference?.archetype);
+    const byokConfidence = asNumber(projectInference?.confidence);
+    const byokCore = byok && Array.isArray(byok.core) ? byok.core.length : 0;
+    const byokHighLeverage = byok && Array.isArray(byok.highLeverage) ? byok.highLeverage.length : 0;
+    const byokOptional = byok && Array.isArray(byok.optional) ? byok.optional.length : 0;
 
     return {
       filePath: file.filePath,
@@ -80,7 +88,19 @@ async function readLatestAnalysis(file: AnalysisFileInfo): Promise<RuntimeLatest
       overallScore: asNumber(scores?.overall),
       wastePercentage: asNumber(waste?.wastePercentage),
       retryRate: asNumber(retries?.retryRate),
-      endedAt: asString(summary?.endTime) ?? null
+      endedAt: asString(summary?.endTime) ?? null,
+      byokArchetype:
+        byokArchetype === "web_app" ||
+        byokArchetype === "api_service" ||
+        byokArchetype === "mobile_app" ||
+        byokArchetype === "data_ml" ||
+        byokArchetype === "cli_library" ||
+        byokArchetype === "infra_devops" ||
+        byokArchetype === "unknown"
+          ? byokArchetype
+          : null,
+      byokConfidence,
+      byokRecommendationCount: byokCore + byokHighLeverage + byokOptional
     };
   } catch {
     return {
@@ -91,7 +111,10 @@ async function readLatestAnalysis(file: AnalysisFileInfo): Promise<RuntimeLatest
       overallScore: null,
       wastePercentage: null,
       retryRate: null,
-      endedAt: null
+      endedAt: null,
+      byokArchetype: null,
+      byokConfidence: null,
+      byokRecommendationCount: null
     };
   }
 }
@@ -107,6 +130,7 @@ export async function getAgentgradeStatus(options: RuntimeStatusOptions = {}): P
   const analysisFiles = await listMatchingFiles(analysesDir, /\.analysis\.json$/i);
   const baselineFiles = await listMatchingFiles(baselineDir, /\.baseline\.json$/i);
   const latest = analysisFiles.length > 0 ? await readLatestAnalysis(analysisFiles[0]!) : null;
+  const byokStatus = resolveRuntimeByokStatus();
 
   return {
     projectPath,
@@ -123,6 +147,7 @@ export async function getAgentgradeStatus(options: RuntimeStatusOptions = {}): P
     },
     baselines: {
       total: baselineFiles.length
-    }
+    },
+    byok: byokStatus
   };
 }

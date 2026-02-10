@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { normalizeEvents } from "../normalize/index.js";
+import { logParserDebug } from "./debug.js";
 import type {
   AssistantMessageEvent,
   ParseInput,
@@ -275,6 +276,7 @@ async function inferProjectPathFromSessionFile(filePath: string, fallback: strin
   try {
     const contents = await readFile(filePath, "utf8");
     const lines = contents.split(/\r?\n/);
+    let malformedLines = 0;
     for (const line of lines) {
       const trimmed = line.trim();
       if (trimmed.length === 0) {
@@ -284,6 +286,7 @@ async function inferProjectPathFromSessionFile(filePath: string, fallback: strin
       try {
         parsed = JSON.parse(trimmed) as unknown;
       } catch {
+        malformedLines += 1;
         continue;
       }
       if (!isObject(parsed)) {
@@ -295,7 +298,13 @@ async function inferProjectPathFromSessionFile(filePath: string, fallback: strin
       }
       break;
     }
-  } catch {
+    if (malformedLines > 0) {
+      logParserDebug(
+        `Encountered ${malformedLines} malformed JSONL line(s) while inferring project path from ${filePath}.`
+      );
+    }
+  } catch (error) {
+    logParserDebug(`Failed to inspect ${filePath} while inferring project path.`, error);
     return fallback;
   }
   return fallback;
@@ -312,7 +321,8 @@ export async function findSessions(projectPath?: string): Promise<SessionFileInf
       const entries = await readdir(root, { withFileTypes: true });
       projectDirs = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     }
-  } catch {
+  } catch (error) {
+    logParserDebug(`Unable to list Claude projects under ${root}. Returning no sessions.`, error);
     return [];
   }
 
@@ -322,7 +332,8 @@ export async function findSessions(projectPath?: string): Promise<SessionFileInf
     let entries: string[] = [];
     try {
       entries = await readdir(projectRoot);
-    } catch {
+    } catch (error) {
+      logParserDebug(`Unable to read session directory ${projectRoot}.`, error);
       continue;
     }
 
@@ -344,7 +355,8 @@ export async function findSessions(projectPath?: string): Promise<SessionFileInf
           modifiedAt: fileStat.mtime.toISOString(),
           size: fileStat.size
         });
-      } catch {
+      } catch (error) {
+        logParserDebug(`Unable to inspect session file ${fullPath}.`, error);
         continue;
       }
     }
@@ -381,6 +393,10 @@ export async function parseClaudeSession(input: ParseInput): Promise<ParsedSessi
       malformedLines += 1;
     }
   });
+
+  if (malformedLines > 0) {
+    logParserDebug(`Claude parser skipped ${malformedLines} malformed JSONL line(s).`);
+  }
 
   const deduplicated = deduplicateRecords(parsedRecords);
 

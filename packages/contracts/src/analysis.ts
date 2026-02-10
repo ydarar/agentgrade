@@ -1,6 +1,7 @@
 import type { WasteIssue } from "./detectors.js";
 import type { NarrativeResult } from "./narrative.js";
 import type { ParsedSession } from "./parser.js";
+import type { ByokProvider } from "./runtime.js";
 import type { ScoreResult } from "./score.js";
 
 export interface WasteAnalysis {
@@ -169,6 +170,95 @@ export interface BaselineDelta {
   wasteDelta: number | null;
 }
 
+export type ProjectArchetype =
+  | "web_app"
+  | "api_service"
+  | "mobile_app"
+  | "data_ml"
+  | "cli_library"
+  | "infra_devops"
+  | "unknown";
+
+export type InferenceSignalSource = "codebase" | "transcript" | "setup";
+
+export interface InferenceSignal {
+  source: InferenceSignalSource;
+  feature: string;
+  weight: number;
+  evidenceRefs?: number[];
+}
+
+export interface ProjectInference {
+  archetype: ProjectArchetype;
+  confidence: number;
+  signals: InferenceSignal[];
+  ambiguities: string[];
+}
+
+export type CapabilityGapSeverity = "low" | "medium" | "high";
+
+export interface CapabilityGap {
+  capability: string;
+  reason: string;
+  severity: CapabilityGapSeverity;
+}
+
+export type RecommendationTier = "core" | "high_leverage" | "optional";
+
+export type McpRiskLevel = "low" | "medium" | "high";
+
+export interface RecommendedMcp {
+  registryId: string;
+  name: string;
+  tier: RecommendationTier;
+  reason: string;
+  expectedImpact: number;
+  confidence: number;
+  capabilities: string[];
+  riskLevel: McpRiskLevel;
+  sourceUrl: string | null;
+}
+
+export interface RegistryMcpEntry {
+  registryId: string;
+  name: string;
+  description: string;
+  tags: string[];
+  capabilities: string[];
+  sourceUrl: string | null;
+  riskLevel: McpRiskLevel;
+}
+
+export type McpConfigPatchOp = "add_server_stub" | "update_server_stub" | "noop";
+
+export interface McpConfigPatchOperation {
+  op: McpConfigPatchOp;
+  serverId: string;
+  description: string;
+  value?: Record<string, unknown>;
+}
+
+export interface McpConfigPatchPreview {
+  targetPath: string;
+  operations: McpConfigPatchOperation[];
+}
+
+export interface ByokRecommendationSet {
+  generatedAt: string;
+  provider: ByokProvider | null;
+  model: string | null;
+  registrySource: string;
+  projectInference: ProjectInference;
+  capabilityGaps: CapabilityGap[];
+  core: RecommendedMcp[];
+  highLeverage: RecommendedMcp[];
+  optional: RecommendedMcp[];
+  suppressedDueToLowConfidence: boolean;
+  missingCapabilities: string[];
+  degradedReason: string | null;
+  configPatchPreview: McpConfigPatchPreview | null;
+}
+
 export interface SessionAnalysisResult {
   schemaVersion: number;
   generatedAt: string;
@@ -186,11 +276,13 @@ export interface SessionAnalysisResult {
   evidenceIndex: EvidenceRecord[];
   setup: SetupSnapshot | null;
   baselineDelta: BaselineDelta | null;
+  byok: ByokRecommendationSet | null;
 }
 
 export interface AnalysisContext {
   setupSnapshot?: SetupSnapshot | null;
   baseline?: ProjectBaseline | null;
+  byokRecommendation?: ByokRecommendationSet | null;
 }
 
 export interface DemoResult {

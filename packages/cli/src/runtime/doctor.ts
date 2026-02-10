@@ -105,6 +105,28 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
         : "Configure MCP tools only if needed, and keep the tool set minimal/least-privilege."
   });
 
+  addCheck(checks, {
+    id: "byok-key-present",
+    status: status.byok.available ? "pass" : "warn",
+    message: status.byok.available
+      ? "BYOK API key detected for at least one provider."
+      : "No BYOK API key detected for OpenAI or Anthropic.",
+    recommendation: status.byok.available
+      ? null
+      : "Set AGENTGRADE_OPENAI_API_KEY or AGENTGRADE_ANTHROPIC_API_KEY to enable LLM intelligence."
+  });
+
+  addCheck(checks, {
+    id: "byok-provider-health",
+    status: status.byok.defaultProvider ? "pass" : "warn",
+    message: status.byok.defaultProvider
+      ? `Default BYOK provider is ${status.byok.defaultProvider} (${status.byok.providers[status.byok.defaultProvider].model}).`
+      : "No default BYOK provider is available because no provider key was detected.",
+    recommendation: status.byok.defaultProvider
+      ? null
+      : "Configure one provider key, or pass --provider explicitly when running `agentgrade byok`."
+  });
+
   const latest = status.analyses.latest;
   if (latest && (latest.grade === "D" || latest.grade === "F")) {
     addCheck(checks, {
@@ -126,6 +148,47 @@ export async function runDoctor(options: RuntimeStatusOptions = {}): Promise<Doc
       status: "warn",
       message: "No latest session grade is available yet.",
       recommendation: "Run a session and let the hook produce at least one analysis file."
+    });
+  }
+
+  if (latest && latest.byokRecommendationCount !== null) {
+    addCheck(checks, {
+      id: "byok-recommendations-ready",
+      status: latest.byokRecommendationCount > 0 ? "pass" : "warn",
+      message:
+        latest.byokRecommendationCount > 0
+          ? `Latest analysis includes ${latest.byokRecommendationCount} BYOK recommendation(s).`
+          : "Latest analysis did not include BYOK recommendations.",
+      recommendation:
+        latest.byokRecommendationCount > 0
+          ? null
+          : "Run `agentgrade byok` to generate MCP recommendations from provider-backed analysis."
+    });
+  } else {
+    addCheck(checks, {
+      id: "byok-recommendations-ready",
+      status: "warn",
+      message: "No BYOK recommendation artifact was found in the latest analysis.",
+      recommendation: "Generate recommendations with `agentgrade byok`."
+    });
+  }
+
+  if (latest && typeof latest.byokConfidence === "number") {
+    addCheck(checks, {
+      id: "byok-inference-confidence",
+      status: latest.byokConfidence >= 0.65 ? "pass" : "warn",
+      message: `Latest BYOK inference confidence: ${latest.byokConfidence.toFixed(2)}.`,
+      recommendation:
+        latest.byokConfidence >= 0.65
+          ? null
+          : "Confidence is low; collect more representative sessions or run BYOK after a concrete task transcript."
+    });
+  } else {
+    addCheck(checks, {
+      id: "byok-inference-confidence",
+      status: "warn",
+      message: "BYOK inference confidence is not available yet.",
+      recommendation: "Run `agentgrade byok` to produce a confidence-scored archetype inference."
     });
   }
 

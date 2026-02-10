@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DoctorReport, RuntimeStatus } from "../packages/contracts/src/index.js";
+import type { ByokRunResult, DoctorReport, RuntimeStatus } from "../packages/contracts/src/index.js";
 import { createCliProgram, runCli } from "../packages/cli/src/cli-app.js";
 
 function buildStatus(): RuntimeStatus {
@@ -22,11 +22,28 @@ function buildStatus(): RuntimeStatus {
         overallScore: 84,
         wastePercentage: 16,
         retryRate: 4,
-        endedAt: "2026-02-10T12:00:00.000Z"
+        endedAt: "2026-02-10T12:00:00.000Z",
+        byokArchetype: null,
+        byokConfidence: null,
+        byokRecommendationCount: null
       }
     },
     baselines: {
       total: 1
+    },
+    byok: {
+      available: false,
+      defaultProvider: null,
+      providers: {
+        openai: {
+          keyPresent: false,
+          model: "gpt-5"
+        },
+        anthropic: {
+          keyPresent: false,
+          model: "claude-sonnet-4-5"
+        }
+      }
     }
   };
 }
@@ -52,6 +69,59 @@ function buildDoctorReport(failCount = 0): DoctorReport {
   };
 }
 
+function buildByokResult(): ByokRunResult {
+  return {
+    projectPath: "/tmp/project",
+    provider: "anthropic",
+    model: "claude-sonnet-4-5",
+    keyPresent: true,
+    byok: {
+      generatedAt: "2026-02-10T12:00:00.000Z",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      registrySource: "https://registry.modelcontextprotocol.io/v0/servers",
+      projectInference: {
+        archetype: "web_app",
+        confidence: 0.79,
+        signals: [],
+        ambiguities: []
+      },
+      capabilityGaps: [
+        {
+          capability: "test_run_debug",
+          reason: "Need a tighter validation loop.",
+          severity: "medium"
+        }
+      ],
+      core: [
+        {
+          registryId: "filesystem",
+          name: "Filesystem MCP",
+          tier: "core",
+          reason: "Baseline file operations.",
+          expectedImpact: 8,
+          confidence: 0.84,
+          capabilities: ["code_read_search"],
+          riskLevel: "low",
+          sourceUrl: null
+        }
+      ],
+      highLeverage: [],
+      optional: [],
+      suppressedDueToLowConfidence: false,
+      missingCapabilities: [],
+      degradedReason: null,
+      configPatchPreview: {
+        targetPath: "/tmp/project/.mcp.json",
+        operations: []
+      }
+    },
+    patchApplied: false,
+    patchPath: null,
+    warnings: []
+  };
+}
+
 describe("cli app", () => {
   beforeEach(() => {
     process.exitCode = 0;
@@ -65,9 +135,41 @@ describe("cli app", () => {
     expect(help).toContain("init");
     expect(help).toContain("status");
     expect(help).toContain("doctor");
+    expect(help).toContain("byok");
     expect(help).toContain("web");
     expect(help).toContain("uninstall");
     expect(help).not.toContain("hook-session-end");
+  });
+
+  it("registers a version flag", () => {
+    const program = createCliProgram();
+    const help = program.helpInformation();
+
+    expect(help).toContain("-V, --version");
+  });
+
+  it("runs byok and prints text output", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((value?: unknown) => {
+      logs.push(String(value));
+    });
+    const runByok = vi.fn(async () => buildByokResult());
+    const program = createCliProgram({
+      dependencies: {
+        runByok
+      }
+    });
+
+    await program.parseAsync(["node", "agentgrade", "byok", "--project", "/tmp/project"]);
+
+    expect(runByok).toHaveBeenCalledWith({
+      projectPath: "/tmp/project",
+      configPath: undefined,
+      provider: undefined,
+      model: undefined,
+      write: false
+    });
+    expect(logs.join("\n")).toContain("Archetype: web_app");
   });
 
   it("runs status and prints JSON output", async () => {

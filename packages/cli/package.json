@@ -30,8 +30,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agentgrade/contracts": "file:../contracts",
-    "@agentgrade/core": "file:../core",
+    "@agentgrade/contracts": "^0.1.0",
+    "@agentgrade/core": "^0.1.0",
     "commander": "^12.1.0"
   },
   "engines": {

@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { createRequire } from "node:module";
 import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { confirmProceed, getAbortReason } from "./cli-flow.js";
@@ -10,10 +11,18 @@ import {
   getDefaultClaudeSettingsPath,
   installSessionEndHook,
   launchWorkbench,
+  runByok,
   runDoctor,
   runSessionEndHook,
   uninstallSessionEndHook
 } from "./runtime/index.js";
+import type { ByokProvider, ByokRunResult } from "./types/index.js";
+
+const requireFromHere = createRequire(import.meta.url);
+const cliPackageJson = requireFromHere("../package.json") as {
+  version?: string;
+};
+const CLI_VERSION = typeof cliPackageJson.version === "string" ? cliPackageJson.version : "0.0.0";
 
 interface InitCommandOptions {
   config?: string;
@@ -34,6 +43,16 @@ interface WebCommandOptions {
   mock?: boolean;
 }
 
+interface ByokCommandOptions {
+  project?: string;
+  config?: string;
+  provider?: ByokProvider;
+  model?: string;
+  format?: "json" | "text";
+  write?: boolean;
+  yes?: boolean;
+}
+
 type AskConfirmation = (prompt: string) => Promise<string>;
 
 interface CliDependencies {
@@ -44,6 +63,7 @@ interface CliDependencies {
   runSessionEndHook: typeof runSessionEndHook;
   getAgentgradeStatus: typeof getAgentgradeStatus;
   runDoctor: typeof runDoctor;
+  runByok: typeof runByok;
   launchWorkbench: typeof launchWorkbench;
 }
 
@@ -55,6 +75,7 @@ const defaultDependencies: CliDependencies = {
   runSessionEndHook,
   getAgentgradeStatus,
   runDoctor,
+  runByok,
   launchWorkbench
 };
 
@@ -101,6 +122,60 @@ function parsePort(value: string): number {
   return parsed;
 }
 
+function parseByokProvider(value: string): ByokProvider {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "openai" || normalized === "anthropic") {
+    return normalized;
+  }
+  throw new Error("Provider must be one of: openai, anthropic.");
+}
+
+function parseByokFormat(value: string): "json" | "text" {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "json" || normalized === "text") {
+    return normalized;
+  }
+  throw new Error("Format must be one of: json, text.");
+}
+
+function byokRecommendationCount(result: ByokRunResult): number {
+  if (!result.byok) {
+    return 0;
+  }
+  return result.byok.core.length + result.byok.highLeverage.length + result.byok.optional.length;
+}
+
+function printByokText(result: ByokRunResult): void {
+  console.log(`Project: ${result.projectPath}`);
+  console.log(`Provider: ${result.provider ?? "none"}`);
+  console.log(`Model: ${result.model ?? "n/a"}`);
+  console.log(`Key present: ${result.keyPresent ? "yes" : "no"}`);
+  if (!result.byok) {
+    console.log("No BYOK recommendation payload was produced.");
+  } else {
+    console.log(
+      `Archetype: ${result.byok.projectInference.archetype} (${result.byok.projectInference.confidence.toFixed(2)})`
+    );
+    console.log(`Recommendations: ${byokRecommendationCount(result)}`);
+    console.log(
+      `Tier counts: core=${result.byok.core.length}, high_leverage=${result.byok.highLeverage.length}, optional=${result.byok.optional.length}`
+    );
+    if (result.byok.degradedReason) {
+      console.log(`Degraded: ${result.byok.degradedReason}`);
+    }
+    if (result.byok.configPatchPreview) {
+      console.log(`Patch target: ${result.byok.configPatchPreview.targetPath}`);
+      console.log(`Patch operations: ${result.byok.configPatchPreview.operations.length}`);
+    }
+  }
+  if (result.patchApplied) {
+    console.log(`Applied MCP patch: ${result.patchPath}`);
+  }
+  for (const warning of result.warnings) {
+    console.log(`Warning: ${warning}`);
+  }
+}
+
 export function createCliProgram(options: CreateCliProgramOptions = {}): Command {
   const askConfirmation = options.askConfirmation ?? defaultAskConfirmation;
   const deps: CliDependencies = {
@@ -109,7 +184,7 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
   };
   const program = new Command();
 
-  program.name("agentgrade").description("Agentgrade background hook setup");
+  program.name("agentgrade").description("Agentgrade background hook setup").version(CLI_VERSION);
 
   program
     .command("init")
@@ -195,6 +270,63 @@ export function createCliProgram(options: CreateCliProgramOptions = {}): Command
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Doctor failed: ${message}`);
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("byok")
+    .description("Run provider-keyed LLM intelligence and MCP recommendations")
+    .option("--project <path>", "Project path to inspect")
+    .option("--config <path>", "Custom Claude settings JSON path")
+    .option("--provider <provider>", "Provider to use (openai|anthropic)", parseByokProvider)
+    .option("--model <id>", "Model ID override for the selected provider")
+    .option("--format <format>", "Output format (json|text)", parseByokFormat, "text")
+    .option("--write", "Write MCP patch preview to config")
+    .option("-y, --yes", "Skip confirmation prompt for --write")
+    .action(async (options: ByokCommandOptions) => {
+      if (options.write && !options.yes) {
+        const context = {
+          inputIsTTY: process.stdin.isTTY === true,
+          outputIsTTY: process.stdout.isTTY === true
+        };
+        const accepted = await confirmProceed("Apply MCP patch preview to disk? [y/N] ", context, askConfirmation);
+        const abortReason = getAbortReason({
+          accepted,
+          context
+        });
+        if (abortReason) {
+          if (abortReason === "non_interactive") {
+            console.error("BYOK write aborted in non-interactive mode. Re-run with --yes to apply.");
+            process.exitCode = 1;
+            return;
+          }
+          console.log("BYOK write cancelled. No files were changed.");
+          return;
+        }
+      }
+
+      try {
+        const result = await deps.runByok({
+          projectPath: options.project,
+          configPath: options.config,
+          provider: options.provider,
+          model: options.model,
+          write: options.write === true
+        });
+
+        if (options.format === "json") {
+          printJson(result);
+        } else {
+          printByokText(result);
+        }
+
+        if (!result.keyPresent || !result.byok) {
+          process.exitCode = 1;
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`BYOK failed: ${message}`);
         process.exitCode = 1;
       }
     });

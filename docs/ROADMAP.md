@@ -58,6 +58,14 @@ Status: planned
 
 Status: planned
 
+## Release Foundations
+
+- Add `CHANGELOG.md` for user-facing release notes.
+- Add `docs/RELEASING.md` for lockstep workspace version strategy.
+- Add GitHub `Release` workflow for publish automation.
+
+Status: completed
+
 ## Ongoing Backlog
 
 ### Contract Unification and Versioning

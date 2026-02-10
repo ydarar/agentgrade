@@ -215,10 +215,12 @@ npm publish --workspace packages/cli --access public
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Releasing](docs/RELEASING.md)
 - [Contributing](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security](SECURITY.md)
 - [Privacy](PRIVACY.md)
+- [Changelog](CHANGELOG.md)
 
 ## CI
 

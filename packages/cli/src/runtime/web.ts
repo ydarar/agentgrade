@@ -15,6 +15,15 @@ export interface ResolveWorkbenchPathOptions {
   packageJsonResolver?: (specifier: string, searchPaths: string[]) => string | null;
 }
 
+export interface LaunchWorkbenchDependencies {
+  resolveWorkbenchPath?: typeof resolveWorkbenchPath;
+  ensureWorkbenchDependencies?: (workbenchPath: string) => Promise<void>;
+  runForegroundCommand?: (command: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<void>;
+  openBrowser?: (url: string) => void;
+  npmCommand?: () => string;
+  setTimeout?: typeof globalThis.setTimeout;
+}
+
 function normalizePort(value: number | undefined): number {
   if (typeof value !== "number" || !Number.isInteger(value)) {
     return 4210;
@@ -219,7 +228,16 @@ function openBrowser(url: string): void {
   }
 }
 
-export async function launchWorkbench(options: LaunchWorkbenchOptions = {}): Promise<void> {
+export async function launchWorkbenchWithDependencies(
+  options: LaunchWorkbenchOptions = {},
+  dependencies: LaunchWorkbenchDependencies = {}
+): Promise<void> {
+  const resolveWorkbenchPathImpl = dependencies.resolveWorkbenchPath ?? resolveWorkbenchPath;
+  const ensureWorkbenchDependenciesImpl = dependencies.ensureWorkbenchDependencies ?? ensureWorkbenchDependencies;
+  const runForegroundCommandImpl = dependencies.runForegroundCommand ?? runForegroundCommand;
+  const openBrowserImpl = dependencies.openBrowser ?? openBrowser;
+  const npmCommandImpl = dependencies.npmCommand ?? npmCommand;
+  const setTimeoutImpl = dependencies.setTimeout ?? globalThis.setTimeout;
   const projectPath = path.resolve(options.projectPath ?? process.cwd());
   const host = options.host ?? "127.0.0.1";
   const port = normalizePort(options.port);
@@ -227,24 +245,28 @@ export async function launchWorkbench(options: LaunchWorkbenchOptions = {}): Pro
   const useMockData = options.useMockData === true;
 
   const explicitWorkbenchPath = options.workbenchPath ?? process.env.AGENTGRADE_WORKBENCH_DIR;
-  const workbenchPath = await resolveWorkbenchPath({
+  const workbenchPath = await resolveWorkbenchPathImpl({
     explicitPath: explicitWorkbenchPath
   });
 
-  await ensureWorkbenchDependencies(workbenchPath);
+  await ensureWorkbenchDependenciesImpl(workbenchPath);
 
   const url = `http://${host}:${port}`;
   if (shouldOpen) {
-    const timer = setTimeout(() => openBrowser(url), 1200);
+    const timer = setTimeoutImpl(() => openBrowserImpl(url), 1200);
     timer.unref();
   }
 
-  await runForegroundCommand(
-    npmCommand(),
+  await runForegroundCommandImpl(
+    npmCommandImpl(),
     ["--prefix", workbenchPath, "run", "dev", "--", "--hostname", host, "--port", String(port)],
     {
       AGENTGRADE_PROJECT_PATH: projectPath,
       USE_MOCK_DATA: useMockData ? "true" : "false"
     }
   );
+}
+
+export async function launchWorkbench(options: LaunchWorkbenchOptions = {}): Promise<void> {
+  await launchWorkbenchWithDependencies(options);
 }

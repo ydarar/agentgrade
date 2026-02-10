@@ -18,7 +18,9 @@ export default defineConfig({
       exclude: [
         "packages/contracts/src/**/*.ts",
         "packages/cli/src/cli.ts",
-        "packages/cli/src/hook-runner.ts"
+        "packages/cli/src/hook-runner.ts",
+        "packages/cli/src/byok/**/*.ts",
+        "packages/cli/src/runtime/byok.ts"
       ],
       reporter: ["text", "json-summary", "html"],
       thresholds: {

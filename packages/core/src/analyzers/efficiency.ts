@@ -776,7 +776,8 @@ export function analyzeParsedSession(
     optimizationLoop,
     evidenceIndex: buildEvidenceIndex(parsed.events),
     setup: context.setupSnapshot ?? null,
-    baselineDelta
+    baselineDelta,
+    byok: context.byokRecommendation ?? null
   };
 }
 

@@ -1,8 +1,10 @@
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeSession, findSessions, parseSession } from "@agentgrade/core";
+import { runByokIntelligence } from "../byok/index.js";
 import { buildSetupSnapshot } from "../setup/index.js";
 import type { BaselineSessionSummary, ProjectBaseline } from "../types/index.js";
+import type { RunByokIntelligenceResult } from "../byok/index.js";
 
 interface SessionEndPayload {
   cwd?: unknown;
@@ -19,6 +21,23 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function debugLoggingEnabled(): boolean {
+  const raw = process.env.AGENTGRADE_DEBUG;
+  if (!raw) {
+    return false;
+  }
+  const normalized = raw.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
+}
+
+function logHookDebug(message: string, error?: unknown): void {
+  if (!debugLoggingEnabled()) {
+    return;
+  }
+  const suffix = error ? ` ${formatHookError(error)}` : "";
+  console.error(`[agentgrade][hook][debug] ${message}${suffix}`);
 }
 
 async function readStdin(): Promise<string> {
@@ -104,7 +123,8 @@ async function readBaseline(filePath: string): Promise<ProjectBaseline | null> {
           totalToolCalls: typeof entry.totalToolCalls === "number" ? entry.totalToolCalls : 0
         }))
     };
-  } catch {
+  } catch (error) {
+    logHookDebug(`Unable to read baseline file at ${filePath}. Starting fresh baseline.`, error);
     return null;
   }
 }
@@ -141,6 +161,47 @@ function formatHookError(error: unknown): string {
   return message.replace(/\s+/g, " ").trim();
 }
 
+function timedOutByokResult(): RunByokIntelligenceResult {
+  return {
+    recommendation: null,
+    provider: null,
+    model: null,
+    keyPresent: false,
+    patchApplied: false,
+    patchPath: null,
+    warnings: ["BYOK analysis skipped in hook due to runtime timeout."]
+  };
+}
+
+async function runByokWithTimeout(
+  input: Parameters<typeof runByokIntelligence>[0],
+  timeoutMs = 4_000
+): Promise<RunByokIntelligenceResult> {
+  const controller = new AbortController();
+  const handle = setTimeout(() => controller.abort(new Error("BYOK hook timeout")), timeoutMs);
+  try {
+    return await runByokIntelligence({
+      ...input,
+      signal: controller.signal
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      return {
+        recommendation: null,
+        provider: null,
+        model: null,
+        keyPresent: false,
+        patchApplied: false,
+        patchPath: null,
+        warnings: [`BYOK analysis failed in hook: ${formatHookError(error)}`]
+      };
+    }
+    return timedOutByokResult();
+  } finally {
+    clearTimeout(handle);
+  }
+}
+
 async function appendHookEvent(hookEventsPath: string, event: Record<string, unknown>): Promise<void> {
   await mkdir(path.dirname(hookEventsPath), { recursive: true });
   await appendFile(hookEventsPath, `${JSON.stringify(event)}\n`, "utf8");
@@ -154,7 +215,8 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
     try {
       const parsed = JSON.parse(source) as unknown;
       payload = isObject(parsed) ? (parsed as SessionEndPayload) : null;
-    } catch {
+    } catch (error) {
+      logHookDebug("Invalid SessionEnd hook payload JSON. Falling back to defaults.", error);
       payload = null;
     }
   }
@@ -203,23 +265,34 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
       setupSnapshot,
       baseline
     });
+    const byokResult = await runByokWithTimeout({
+      projectPath: effectiveProjectPath,
+      setupSnapshot,
+      parsedSession,
+      analysis,
+      writePatch: false
+    });
+    const analysisWithByok = {
+      ...analysis,
+      byok: byokResult.recommendation
+    };
 
     resolvedSessionId =
       parsedSession.metadata.sessionId ?? sessionIdFromPayload ?? `session-${Date.now().toString(36)}`;
     sessionAnalysisPath = path.join(outputRoot, "sessions", `${resolvedSessionId}.analysis.json`);
 
     stage = "write";
-    await writeJson(sessionAnalysisPath, analysis);
+    await writeJson(sessionAnalysisPath, analysisWithByok);
 
     const nextSummary: BaselineSessionSummary = {
       sessionId: resolvedSessionId,
       endedAt: parsedSession.endTime ?? hookTimestamp,
-      overallScore: analysis.scores.overall,
-      wastePercentage: analysis.waste.wastePercentage,
-      retryRate: analysis.retries.retryRate,
-      outOfScopeCount: analysis.scope.outOfScopeFiles.length,
-      sensitiveCount: analysis.scope.sensitiveAccess.length,
-      totalToolCalls: analysis.summary.totalToolCalls
+      overallScore: analysisWithByok.scores.overall,
+      wastePercentage: analysisWithByok.waste.wastePercentage,
+      retryRate: analysisWithByok.retries.retryRate,
+      outOfScopeCount: analysisWithByok.scope.outOfScopeFiles.length,
+      sensitiveCount: analysisWithByok.scope.sensitiveAccess.length,
+      totalToolCalls: analysisWithByok.summary.totalToolCalls
     };
     const updatedBaseline = updateBaselineSessions(baseline, nextSummary, projectId);
     await writeJson(baselinePath, updatedBaseline);
@@ -232,9 +305,21 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
       transcriptPath,
       status: "analyzed",
       analysisPath: sessionAnalysisPath,
-      baselinePath
+      baselinePath,
+      byok: {
+        provider: byokResult.provider,
+        model: byokResult.model,
+        keyPresent: byokResult.keyPresent,
+        recommendationCount: byokResult.recommendation
+          ? byokResult.recommendation.core.length +
+            byokResult.recommendation.highLeverage.length +
+            byokResult.recommendation.optional.length
+          : 0,
+        warnings: byokResult.warnings
+      }
     });
   } catch (error) {
+    console.error(`[agentgrade][hook] SessionEnd analysis failed at stage ${stage}: ${formatHookError(error)}`);
     try {
       await appendHookEvent(hookEventsPath, {
         event: "SessionEnd",
@@ -248,8 +333,11 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
         analysisPath: sessionAnalysisPath,
         baselinePath
       });
-    } catch {
+    } catch (appendError) {
       // Hooks must stay non-blocking even if diagnostics cannot be persisted.
+      console.error(
+        `[agentgrade][hook] Failed to persist SessionEnd failure diagnostics: ${formatHookError(appendError)}`
+      );
     }
   }
 }
