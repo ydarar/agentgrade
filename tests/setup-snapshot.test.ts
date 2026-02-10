@@ -90,7 +90,7 @@ describe("setup snapshot", () => {
           homedir: () => fakeHome
         }
       }));
-      const { buildSetupSnapshot } = await import("../src/setup/snapshot.js");
+      const { buildSetupSnapshot } = await import("../packages/cli/src/setup/snapshot.js");
       const snapshot = await buildSetupSnapshot(projectPath);
 
       expect(snapshot.projectPath).toBe(path.resolve(projectPath));
@@ -143,7 +143,7 @@ describe("setup snapshot", () => {
         }
       }));
 
-      const { buildSetupSnapshot } = await import("../src/setup/snapshot.js");
+      const { buildSetupSnapshot } = await import("../packages/cli/src/setup/snapshot.js");
       const snapshot = await buildSetupSnapshot(projectPath);
 
       expect(snapshot.hooks.exists).toBe(true);

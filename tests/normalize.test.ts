@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizeEvents } from "../src/normalize/index.js";
-import type { SessionEvent } from "../src/types/index.js";
+import { normalizeEvents } from "../packages/core/src/normalize/index.js";
+import type { SessionEvent } from "../packages/contracts/src/index.js";
 
 function event(index: number, timestamp: string): SessionEvent {
   return {

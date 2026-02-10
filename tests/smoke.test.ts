@@ -4,7 +4,7 @@ import {
   generateDeepNarrative,
   parseSession,
   runDemo
-} from "../src/index.js";
+} from "../packages/cli/src/index.js";
 
 describe("agentgrade public API", () => {
   it("parses, analyzes, and exposes demo output", async () => {

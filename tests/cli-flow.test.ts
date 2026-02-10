@@ -4,7 +4,7 @@ import {
   getAbortReason,
   isInteractiveTerminal,
   parseConfirmationAnswer
-} from "../src/cli-flow.js";
+} from "../packages/cli/src/cli-flow.js";
 
 describe("cli confirmation flow", () => {
   it("parses confirmation answers", () => {

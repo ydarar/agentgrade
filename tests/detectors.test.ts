@@ -4,8 +4,8 @@ import {
   detectCommandRetries,
   detectErrors,
   detectRedundantFileReads
-} from "../src/detectors/index.js";
-import type { SessionEvent } from "../src/types/index.js";
+} from "../packages/core/src/detectors/index.js";
+import type { SessionEvent } from "../packages/contracts/src/index.js";
 
 function timestamp(index: number): string {
   return new Date(Date.UTC(2026, 1, 9, 11, 0, index)).toISOString();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateNarrativeFromAnalysis } from "../src/narrative/index.js";
+import { generateNarrativeFromAnalysis } from "../packages/core/src/narrative/index.js";
 
 describe("narrative", () => {
   it("produces a 7-paragraph factual summary", () => {

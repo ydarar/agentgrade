@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseSession } from "../src/index.js";
+import { parseSession } from "../packages/core/src/index.js";
 import {
   encodeProjectPath,
   findSessions,
@@ -10,7 +10,7 @@ import {
   parseClaudeSession,
   parseOpenClawSession,
   parseSessionAuto
-} from "../src/parsers/index.js";
+} from "../packages/core/src/parsers/index.js";
 
 const tempDirs: string[] = [];
 

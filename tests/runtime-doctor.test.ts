@@ -2,8 +2,8 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HOOK_MARKER } from "../src/hooks/init.js";
-import { runDoctor } from "../src/runtime/doctor.js";
+import { HOOK_MARKER } from "../packages/cli/src/hooks/init.js";
+import { runDoctor } from "../packages/cli/src/runtime/doctor.js";
 
 const tempDirs: string[] = [];
 

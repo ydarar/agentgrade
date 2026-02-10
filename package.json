@@ -1,43 +1,20 @@
 {
-  "name": "agentgrade",
+  "name": "agentgrade-monorepo",
   "version": "0.1.0",
-  "description": "Measure AI coding session efficiency from agent logs.",
+  "description": "Monorepo for agentgrade packages.",
   "type": "module",
-  "private": false,
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "bin": {
-    "agentgrade": "dist/cli.js"
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./core": {
-      "types": "./dist/core/index.d.ts",
-      "import": "./dist/core/index.js"
-    },
-    "./runtime": {
-      "types": "./dist/runtime/index.d.ts",
-      "import": "./dist/runtime/index.js"
-    }
-  },
-  "files": [
-    "dist"
+  "private": true,
+  "workspaces": [
+    "packages/*"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "prepare": "npm run build",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "npm run build --workspace packages/contracts && npm run build --workspace packages/core && npm run build --workspace packages/cli",
+    "typecheck": "npm run typecheck --workspace packages/contracts && npm run typecheck --workspace packages/core && npm run typecheck --workspace packages/cli",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
   "engines": {
     "node": ">=20"
-  },
-  "dependencies": {
-    "commander": "^12.1.0"
   },
   "devDependencies": {
     "@types/node": "^20.11.30",
@@ -46,9 +23,6 @@
     "vitest": "^1.6.0"
   },
   "license": "MIT",
-  "publishConfig": {
-    "access": "public"
-  },
   "keywords": [
     "ai",
     "agent",

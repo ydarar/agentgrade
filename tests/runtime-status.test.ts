@@ -2,8 +2,8 @@ import { mkdtemp, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HOOK_MARKER } from "../src/hooks/init.js";
-import { getAgentgradeStatus } from "../src/runtime/status.js";
+import { HOOK_MARKER } from "../packages/cli/src/hooks/init.js";
+import { getAgentgradeStatus } from "../packages/cli/src/runtime/status.js";
 
 const tempDirs: string[] = [];
 

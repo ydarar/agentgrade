@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runDemo } from "../src/index.js";
+import { runDemo } from "../packages/cli/src/index.js";
 
 describe("demo", () => {
   it("returns a realistic D/F analysis story", () => {

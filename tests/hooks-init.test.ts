@@ -9,7 +9,7 @@ import {
   installSessionEndHook,
   removeSessionEndHook,
   uninstallSessionEndHook
-} from "../src/hooks/init.js";
+} from "../packages/cli/src/hooks/init.js";
 
 const tempDirs: string[] = [];
 

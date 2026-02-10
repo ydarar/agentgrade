@@ -14,10 +14,10 @@ Status: completed
 
 ## Week 2
 
-- Unify analysis schema contract.
+- Unify analysis schema contracts.
 - Reduce duplicate artifact type declarations.
 
-Status: planned (tracked in `DEFERRED_WORK.md`)
+Status: in progress (tracked in `DEFERRED_WORK.md`)
 
 ## Week 3
 
@@ -36,9 +36,22 @@ Status: completed
 ## Week 5
 
 - Split package boundaries:
+  - `packages/contracts`
   - `packages/core`
   - `packages/cli`
-  - `packages/contracts`
   - keep `apps/workbench` optional
 
-Status: planned (tracked in `DEFERRED_WORK.md`)
+Status: completed
+
+## Week 6
+
+- Finish contract migration utilities and shared schema lifecycle policy.
+- Tighten runtime-web diagnostics for global installs.
+
+Status: planned
+
+## Week 7
+
+- Prepare post-MVP hosted capabilities (API key support) without breaking local-first mode.
+
+Status: planned

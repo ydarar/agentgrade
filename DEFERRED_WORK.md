@@ -1,29 +1,31 @@
 # Deferred Work
 
-## Package Boundary Split
-
-Status: planned
-
-- Move runtime code from root `src/` into:
-  - `packages/core`
-  - `packages/cli`
-  - `packages/contracts`
-- Keep `apps/workbench` optional and independently releasable.
-
-Reason deferred: this requires a coordinated file move and import-path update across tests/build scripts.
-
-## Contract Unification
-
-Status: planned
-
-- Introduce a dedicated contracts package and schema migration utilities.
-- Remove duplicate UI-local artifact type declarations where possible.
-
-Reason deferred: requires cross-package typing strategy and release sequencing.
-
-## Web Runtime Hardening
+## Contract Unification and Versioning
 
 Status: in progress
 
-- Complete decoupling from local repo assumptions.
-- Continue improving installer/launcher UX for global OSS usage.
+- Keep `packages/contracts` as the single source of truth for artifact shape.
+- Remove remaining duplicate artifact/type declarations in `apps/workbench`.
+- Add explicit schema migration helpers for backward compatibility.
+
+Reason deferred: requires coordinated changes across CLI, core, and workbench with compatibility tests.
+
+## Runtime-Web Hardening
+
+Status: in progress
+
+- Continue improving global install discovery/diagnostics for `agentgrade web`.
+- Add explicit error classes/codes for missing workbench and bad project-path state.
+- Expand integration tests around launcher behavior in global and local modes.
+
+Reason deferred: this is iterative hardening rather than a single patch.
+
+## Post-MVP Hosted Features
+
+Status: planned
+
+- API key authentication and account-scoped dashboards.
+- Move beyond template-only flows where hosted behavior is needed.
+- Preserve local-first/offline operation as the default mode.
+
+Reason deferred: intentionally sequenced after local-first MVP launch.

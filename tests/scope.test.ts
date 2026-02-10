@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { analyzeScope } from "../src/scope/index.js";
-import type { SessionEvent } from "../src/types/index.js";
+import { analyzeScope } from "../packages/core/src/scope/index.js";
+import type { SessionEvent } from "../packages/contracts/src/index.js";
 
 function timestamp(index: number): string {
   return new Date(Date.UTC(2026, 1, 9, 12, 0, index)).toISOString();

@@ -4,42 +4,59 @@
 
 Keep the system local-first and separable:
 
-- CLI remains the operational control plane.
-- Workbench remains visualization-only.
+- CLI is the operational control plane.
+- Workbench is visualization-only.
 - Analysis artifacts are the contract between them.
 
-## Target Structure
+## Structure
 
 ```text
-packages/core        # parsing, scoring, analysis, shared contracts
-packages/cli         # hook init/status/doctor, local orchestration, CLI UX
-packages/contracts   # versioned JSON schema + migrations
-apps/workbench       # optional UI consuming local artifacts
+packages/contracts   # shared schema/type contracts
+packages/core        # parsing, scoring, analysis, narrative
+packages/cli         # hook install/status/doctor/web orchestration
+apps/workbench       # optional local UI
 ```
 
-## Current State (Incremental)
+## Package Dependency Direction
 
-- Core/runtime boundaries already exist under `src/core` and `src/runtime`.
-- `agentgrade web` launches workbench via runtime launcher.
-- Workbench reads explicit project artifact paths via env contract.
-- Workbench packaging is now independent (`@agentgrade/workbench`).
+```text
+@agentgrade/contracts <- @agentgrade/core <- agentgrade (CLI)
+                                     ^
+                                     |
+                           apps/workbench (artifact consumer)
+```
 
-## Contracts
+Rules:
 
-Primary artifact path contract:
+- `packages/contracts` has no runtime side effects.
+- `packages/core` depends only on contracts and pure utilities.
+- `packages/cli` orchestrates filesystem/hook/runtime behavior and may call core.
+- `apps/workbench` reads artifacts only; it does not mutate Claude hook configuration.
+
+## Artifact Contracts
+
+Primary project artifact paths:
 
 - `<project>/.agentgrade/sessions/*.analysis.json`
 - `<project>/.agentgrade/projects/*.baseline.json`
 - `<project>/.agentgrade/hook-events.jsonl`
 
-Artifact metadata:
+Artifact metadata fields:
 
 - `schemaVersion`
 - `generatedAt`
 - `generatedBy`
 
+## Current State
+
+- Package split is implemented across `packages/contracts`, `packages/core`, and `packages/cli`.
+- CLI entrypoints are isolated under `packages/cli/src/cli.ts` and `packages/cli/src/hook-runner.ts`.
+- Core analysis/parsing logic is isolated under `packages/core/src/**`.
+- Shared contracts are isolated under `packages/contracts/src/**`.
+- Workbench remains optional and launchable via `agentgrade web`.
+
 ## Boundary Rules
 
 - CLI must not depend on workbench internals at runtime.
-- Workbench must not mutate hook configuration.
-- Core analysis logic remains deterministic and side-effect free where possible.
+- Workbench must not mutate hook settings.
+- Core analysis remains deterministic and side-effect free where possible.

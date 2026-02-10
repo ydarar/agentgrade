@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scoreAnalysis } from "../src/scoring/index.js";
+import { scoreAnalysis } from "../packages/core/src/scoring/index.js";
 
 describe("scoring", () => {
   it("computes weighted scores and grade deterministically", () => {

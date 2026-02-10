@@ -1,20 +1,23 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- `src/` contains all runtime code.
-- `src/index.ts` is the public API surface.
-- Core modules are split by concern: `src/parsers/`, `src/detectors/`, `src/scope/`, `src/scoring/`, `src/narrative/`, and `src/hooks/`.
-- CLI entrypoints live in `src/cli.ts` and `src/hook-runner.ts`.
-- Shared types live under `src/types/`.
+- Monorepo layout:
+  - `packages/contracts/src/`: shared contract types.
+  - `packages/core/src/`: parsing, detectors, scoring, narrative, and pure analysis logic.
+  - `packages/cli/src/`: CLI entrypoints, hook/runtime orchestration, setup helpers.
+  - `apps/workbench/`: optional visualization app.
+- CLI entrypoints live in `packages/cli/src/cli.ts` and `packages/cli/src/hook-runner.ts`.
+- Public package APIs are rooted at each package's `src/index.ts`.
 - Tests are in `tests/` with fixtures in `tests/fixtures/`.
-- `dist/` is generated output; do not edit directly.
+- `dist/` outputs are generated; do not edit directly.
 - Track deferred work in a repo-visible markdown doc whenever TODO-style debt is introduced or discovered.
 
 ## Build, Test, and Development Commands
-- `npm install`: install dependencies (and run `prepare` build).
-- `npm run build`: compile TypeScript to `dist/`.
-- `npm run typecheck`: strict type-check without emitting files.
+- `npm install`: install monorepo dependencies.
+- `npm run build`: compile `packages/contracts`, `packages/core`, and `packages/cli`.
+- `npm run typecheck`: strict type-check for all workspace packages.
 - `npm test`: run Vitest test suite.
+- `npm --prefix apps/workbench run build`: build optional workbench app.
 - `npx agentgrade init`: explicitly install SessionEnd hook into Claude settings.
 - `npx agentgrade uninstall`: remove only agentgrade hook entries.
 
@@ -23,8 +26,9 @@
 - Use 2-space indentation and semicolons to match existing files.
 - Prefer descriptive lowerCamelCase file names (for example `commandRetries.ts`).
 - Keep modules focused and composable; detectors/scorers should be side-effect free where possible.
-- Re-export public interfaces from `src/index.ts` and keep type definitions centralized in `src/types/`.
-- Avoid adding runtime dependencies without clear need (current runtime dependency: `commander`).
+- Re-export public interfaces from each package `src/index.ts`.
+- Keep shared artifact contracts centralized in `packages/contracts/src/`.
+- Avoid adding runtime dependencies without clear need (CLI runtime dependency remains `commander`).
 
 ## Testing Guidelines
 - Framework: Vitest (`*.test.ts` in `tests/`).

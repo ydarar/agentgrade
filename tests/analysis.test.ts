@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { analyzeSession, generateDeepNarrative } from "../src/index.js";
-import { getDemoSession } from "../src/demo/index.js";
-import type { AnalysisContext, ProjectBaseline, SetupSnapshot } from "../src/types/index.js";
+import { analyzeSession, generateDeepNarrative } from "../packages/core/src/index.js";
+import { getDemoSession } from "../packages/core/src/demo/index.js";
+import type { AnalysisContext, ProjectBaseline, SetupSnapshot } from "../packages/contracts/src/index.js";
 
 function buildSetupSnapshot(projectPath: string): SetupSnapshot {
   return {

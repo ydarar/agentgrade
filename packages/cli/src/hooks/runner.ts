@@ -1,7 +1,6 @@
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { analyzeParsedSession } from "../analyzers/index.js";
-import { findSessions, parseClaudeSession } from "../parsers/index.js";
+import { analyzeSession, findSessions, parseSession } from "@agentgrade/core";
 import { buildSetupSnapshot } from "../setup/index.js";
 import type { BaselineSessionSummary, ProjectBaseline } from "../types/index.js";
 
@@ -187,7 +186,7 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
 
   try {
     stage = "parse";
-    const parsedSession = await parseClaudeSession({
+    const parsedSession = await parseSession({
       path: transcriptPath,
       format: "claude-code"
     });
@@ -200,7 +199,7 @@ export async function runSessionEndHook(rawInput?: string): Promise<void> {
     baselinePath = path.join(baselineDir, `${projectId}.baseline.json`);
     const baseline = await readBaseline(baselinePath);
 
-    const analysis = analyzeParsedSession(parsedSession, {
+    const analysis = analyzeSession(parsedSession, {
       setupSnapshot,
       baseline
     });

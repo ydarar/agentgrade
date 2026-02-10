@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runSessionEndHook } from "../src/hooks/runner.js";
+import { runSessionEndHook } from "../packages/cli/src/hooks/runner.js";
 
 const tempDirs: string[] = [];
 

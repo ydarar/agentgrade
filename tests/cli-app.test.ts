@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DoctorReport, RuntimeStatus } from "../src/types/index.js";
-import { createCliProgram, runCli } from "../src/cli-app.js";
+import type { DoctorReport, RuntimeStatus } from "../packages/contracts/src/index.js";
+import { createCliProgram, runCli } from "../packages/cli/src/cli-app.js";
 
 function buildStatus(): RuntimeStatus {
   return {
