@@ -24,6 +24,10 @@ To pin data loading to a specific project:
 AGENTGRADE_PROJECT_PATH=/absolute/path/to/project npm run dev
 ```
 
+## Refreshing Session Data
+
+- Use the `Refresh` button in the header to pull the latest `.agentgrade/sessions` output.
+
 ## Mock Data (Optional)
 
 Mock/demo sessions are disabled by default. To enable them when no analysis files exist:
