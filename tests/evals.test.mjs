@@ -21,7 +21,7 @@ const FIXED_NOW = "2026-02-12T00:00:00.000Z";
 
 const IMPACT_RANK = { high: 3, medium: 2, low: 1 };
 const EFFORT_RANK = { low: 1, medium: 2, high: 3 };
-const SOURCE_RANK = { evidence_backed: 2, proactive_default: 1 };
+const SOURCE_RANK = { evidence_backed: 3, policy_backed: 2, proactive_default: 1 };
 
 function round1(value) {
   return Math.round(value * 10) / 10;
@@ -104,17 +104,34 @@ test("eval: prompt recommendations are grounded, ranked, and constrained", async
   for (const action of analysis.topActions) {
     assert.match(action.id, /^[a-z0-9_]+$/);
     assert.ok(action.title.length > 0);
-    assert.match(action.sourceType, /^(evidence_backed|proactive_default)$/);
+    assert.match(action.sourceType, /^(evidence_backed|policy_backed|proactive_default)$/);
     assert.match(action.impact, /^(high|medium|low)$/);
     assert.match(action.effort, /^(low|medium|high)$/);
     assert.match(action.tokenImpact, /^(high|medium|low)$/);
-    assert.ok(action.confidence >= 0.55);
+    assert.ok(action.confidence >= 0.6);
     assert.ok(action.confidence <= 0.92);
     assert.ok(action.successMetric.length > 0);
     for (const diagnosisId of action.supportingDiagnoses) {
       assert.ok(diagnosisIds.has(diagnosisId));
     }
   }
+});
+
+test("eval: objective signals are emitted for prompt and MCP control coverage", async () => {
+  const { analysis } = await runFixture("high-failure", {
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+  });
+
+  assert.ok(analysis.objectiveSignals);
+  assert.match(
+    analysis.objectiveSignals.providerPromptSource.status,
+    /^(present|missing)$/,
+  );
+  assert.ok(Array.isArray(analysis.objectiveSignals.promptOrchestrationControls));
+  assert.ok(Array.isArray(analysis.objectiveSignals.mcpPolicyControls));
+  assert.ok(Number.isFinite(analysis.objectiveSignals.summary.controlScore));
+  assert.ok(Number.isFinite(analysis.objectiveSignals.summary.confidence));
 });
 
 test("eval: prompt guidance source availability changes confidence and source output", async () => {

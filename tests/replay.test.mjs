@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import {
   analyzeEvidence,
+  computeSemanticDeltaCap,
   formatAnalysisMarkdown,
+  semanticPayloadMatchesEvidence,
 } from "../skills/agentgrade/bin/analyze-evidence.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,6 +37,45 @@ async function runFixture(fileStem) {
   });
 
   return { analysis, expected, evidence };
+}
+
+function makeEmbeddedSemanticOutput({ score, confidence }) {
+  return {
+    status: "ok",
+    mode: "embedded",
+    provider: "runtime_agent",
+    model: "runtime",
+    overallScore: score,
+    confidence,
+    dimensions: {
+      promptWorkflowQuality: {
+        score,
+        confidence,
+        citations: [{ sourceType: "session", ref: "s1", signal: "synthetic" }],
+        rationale: "synthetic",
+      },
+      environmentFit: {
+        score,
+        confidence,
+        citations: [{ sourceType: "policy", ref: "p1", signal: "synthetic" }],
+        rationale: "synthetic",
+      },
+      instructionQuality: {
+        score,
+        confidence,
+        citations: [{ sourceType: "policy", ref: "p1", signal: "synthetic" }],
+        rationale: "synthetic",
+      },
+      decisionQuality: {
+        score,
+        confidence,
+        citations: [{ sourceType: "session", ref: "s1", signal: "synthetic" }],
+        rationale: "synthetic",
+      },
+    },
+    keyFindings: ["synthetic semantic test payload"],
+    riskFlags: [],
+  };
 }
 
 test("replay fixture: high-failure classification is stable", async () => {
@@ -198,6 +239,83 @@ test("invalid embedded semantic output falls back safely", async () => {
 
   assert.match(analysis.semanticBreakdown.mode, /embedded|heuristic/);
   assert.ok(analysis.semanticBreakdown.riskFlags.some((flag) => flag.includes("invalid_embedded_semantic_output")));
+});
+
+test("semantic lane impact is capped to avoid large score swings", async () => {
+  const evidence = await readJson("high-failure.evidence.json");
+  const analysis = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+    semanticProvider: "embedded",
+    semanticJudgeOutput: makeEmbeddedSemanticOutput({
+      score: 100,
+      confidence: 0.9,
+    }),
+  });
+
+  assert.equal(analysis.gradecard.semanticWeightApplied, 0.4);
+  assert.equal(analysis.gradecard.semanticDeltaCap, computeSemanticDeltaCap(0.9));
+  assert.ok(
+    Math.abs(analysis.gradecard.deltaFromDeterministic) <=
+      analysis.gradecard.semanticDeltaCap,
+  );
+  assert.equal(
+    analysis.gradecard.deltaFromDeterministic,
+    analysis.gradecard.semanticDeltaApplied,
+  );
+});
+
+test("capped semantic outliers cannot move fused score across deterministic letter band", async () => {
+  const evidence = await readJson("healthy.evidence.json");
+  const analysis = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+    semanticProvider: "embedded",
+    semanticJudgeOutput: makeEmbeddedSemanticOutput({
+      score: 0,
+      confidence: 0.9,
+    }),
+  });
+
+  assert.equal(analysis.gradecard.deterministicLetterGrade, "A");
+  assert.equal(analysis.gradecard.letterGrade, "A");
+  assert.equal(analysis.gradecard.semanticDeltaCapped, true);
+  assert.equal(analysis.gradecard.semanticDeltaBandAdjusted, true);
+  assert.ok(analysis.gradecard.numericScore >= 90);
+});
+
+test("semantic payload compatibility requires project and collection timestamp when strict", () => {
+  const evidence = {
+    projectDir: "/tmp/project",
+    collectedAt: "2026-02-12T00:00:00.000Z",
+  };
+
+  assert.equal(
+    semanticPayloadMatchesEvidence(
+      { projectDir: "/tmp/project", collectedAt: "2026-02-12T00:00:00.000Z" },
+      evidence,
+      { requireProjectMatch: true, requireCollectedAtMatch: true },
+    ),
+    true,
+  );
+  assert.equal(
+    semanticPayloadMatchesEvidence(
+      { projectDir: "/tmp/project" },
+      evidence,
+      { requireProjectMatch: true, requireCollectedAtMatch: true },
+    ),
+    false,
+  );
+  assert.equal(
+    semanticPayloadMatchesEvidence(
+      { projectDir: "/tmp/project", collectedAt: "2026-02-11T00:00:00.000Z" },
+      evidence,
+      { requireProjectMatch: true, requireCollectedAtMatch: true },
+    ),
+    false,
+  );
 });
 
 test("no-session evidence applies coverage penalty and non-perfect score", () => {

@@ -23,6 +23,11 @@ import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
+
+const DEFAULT_ACTIVE_WINDOW_SECONDS = 120;
+const MAX_ACTIVE_WINDOW_SECONDS = 900;
+const POLICY_SNIPPET_MAX_CHARS = 4000;
 
 // ---------------------------------------------------------------------------
 // CLI parsing
@@ -33,6 +38,7 @@ function parseArgs(argv) {
   let limit = 5;
   let projectDir = null;
   let showHelp = false;
+  let activeWindowSeconds = DEFAULT_ACTIVE_WINDOW_SECONDS;
 
   for (const arg of argv.slice(2)) {
     if (arg === "--help" || arg === "-h") {
@@ -41,6 +47,14 @@ function parseArgs(argv) {
       format = arg.slice("--format=".length);
     } else if (arg.startsWith("--limit=")) {
       limit = parseInt(arg.slice("--limit=".length), 10) || 5;
+    } else if (arg.startsWith("--active-window-seconds=")) {
+      const parsed = Number.parseInt(
+        arg.slice("--active-window-seconds=".length),
+        10,
+      );
+      if (Number.isFinite(parsed)) {
+        activeWindowSeconds = Math.max(0, Math.min(parsed, MAX_ACTIVE_WINDOW_SECONDS));
+      }
     } else if (!arg.startsWith("-")) {
       projectDir = arg;
     }
@@ -49,7 +63,7 @@ function parseArgs(argv) {
   if (!projectDir) projectDir = process.cwd();
   projectDir = path.resolve(projectDir);
 
-  return { format, limit, projectDir, showHelp };
+  return { format, limit, projectDir, showHelp, activeWindowSeconds };
 }
 
 function printUsage() {
@@ -58,6 +72,8 @@ function printUsage() {
 Options:
   --format=markdown   Human-readable output (default: json)
   --limit=N           Override session count (default: 5)
+  --active-window-seconds=N
+                      Ignore transcripts modified within N seconds (default: 120)
   --help              Show this help`);
 }
 
@@ -130,6 +146,20 @@ function extractExitCode(outputText) {
   return Number.isFinite(code) ? code : null;
 }
 
+function toNonNegativeNumber(value) {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function compareByMtimeDescThenPathAsc(a, b) {
+  if (b.mtime !== a.mtime) return b.mtime - a.mtime;
+  return a.path.localeCompare(b.path);
+}
+
+function compareByMtimeAscThenPathAsc(a, b) {
+  if (a.mtime !== b.mtime) return a.mtime - b.mtime;
+  return a.path.localeCompare(b.path);
+}
+
 /**
  * Collect recent JSONL files from nested directories with an upper bound.
  * Traversal prioritizes newer directories/files to keep discovery fast.
@@ -167,7 +197,7 @@ async function collectRecentJsonlFiles(rootDir, options = {}) {
     const fileStats = await Promise.all(
       filePaths.map(async (p) => ({ path: p, mtime: await fileMtime(p) })),
     );
-    fileStats.sort((a, b) => b.mtime - a.mtime);
+    fileStats.sort(compareByMtimeDescThenPathAsc);
     for (const file of fileStats) {
       results.push(file.path);
       if (results.length >= maxFiles) break;
@@ -179,7 +209,7 @@ async function collectRecentJsonlFiles(rootDir, options = {}) {
       dirPaths.map(async (p) => ({ path: p, mtime: await fileMtime(p) })),
     );
     // Push ascending so the newest directory is popped first from the stack.
-    dirStats.sort((a, b) => a.mtime - b.mtime);
+    dirStats.sort(compareByMtimeAscThenPathAsc);
     for (const dir of dirStats) {
       stack.push(dir.path);
     }
@@ -224,7 +254,7 @@ async function discoverCodexTranscripts(projectDir, limit) {
   const withMtime = await Promise.all(
     deduped.map(async (p) => ({ path: p, mtime: await fileMtime(p) })),
   );
-  withMtime.sort((a, b) => b.mtime - a.mtime);
+  withMtime.sort(compareByMtimeDescThenPathAsc);
 
   const scanBudget = Math.max(limit * 80, 240);
   const matched = [];
@@ -234,7 +264,7 @@ async function discoverCodexTranscripts(projectDir, limit) {
     examined++;
     if (await codexTranscriptMatchesProject(item.path, projectDir)) {
       matched.push(item.path);
-      if (matched.length >= limit * 4) break;
+      if (matched.length >= limit * 8) break;
     }
   }
 
@@ -325,10 +355,10 @@ async function discoverTranscripts(projectDir, limit) {
   );
 
   // Sort by mtime descending (most recent first)
-  withMtime.sort((a, b) => b.mtime - a.mtime);
+  withMtime.sort(compareByMtimeDescThenPathAsc);
 
   return {
-    candidates: withMtime.slice(0, limit * 4),
+    candidates: withMtime.slice(0, limit * 8),
     stats: {
       claudeDiscovered: claudeFiles.length,
       codexCandidates: codexDiscovery.stats.candidateCount,
@@ -343,7 +373,7 @@ async function discoverTranscripts(projectDir, limit) {
 // JSONL stream parser — extract per-session metrics
 // ---------------------------------------------------------------------------
 
-async function parseTranscript(filePath) {
+export async function parseTranscript(filePath) {
   const session = {
     path: filePath,
     provider: "unknown",
@@ -376,6 +406,9 @@ async function parseTranscript(filePath) {
   const rl = createInterface({ input: stream, crlfDelay: Infinity });
 
   let consecutiveErrors = 0;
+  let codexMaxTotalInputTokens = 0;
+  let codexMaxTotalOutputTokens = 0;
+  const codexFallbackUsageFingerprints = new Set();
   const readFiles = new Map(); // track file reads for redundancy detection
   const recordToolCall = (toolName, toolInput) => {
     const name = toolName || "unknown";
@@ -543,10 +576,37 @@ async function parseTranscript(filePath) {
 
       // Codex token_count events expose per-turn usage in last_token_usage.
       if (event.type === "event_msg" && payload && payload.type === "token_count") {
-        const lastUsage = payload.info && payload.info.last_token_usage;
-        if (lastUsage) {
-          session.inputTokens += lastUsage.input_tokens || 0;
-          session.outputTokens += lastUsage.output_tokens || 0;
+        const info = payload.info && typeof payload.info === "object"
+          ? payload.info
+          : null;
+        const totalUsage = info && info.total_token_usage;
+        if (totalUsage) {
+          codexMaxTotalInputTokens = Math.max(
+            codexMaxTotalInputTokens,
+            toNonNegativeNumber(totalUsage.input_tokens),
+          );
+          codexMaxTotalOutputTokens = Math.max(
+            codexMaxTotalOutputTokens,
+            toNonNegativeNumber(totalUsage.output_tokens),
+          );
+        }
+
+        // Fallback when cumulative totals are missing.
+        const lastUsage = info && info.last_token_usage;
+        if (!totalUsage && lastUsage) {
+          const inputTokens = toNonNegativeNumber(lastUsage.input_tokens);
+          const outputTokens = toNonNegativeNumber(lastUsage.output_tokens);
+          const fingerprint = [
+            inputTokens,
+            outputTokens,
+            toNonNegativeNumber(lastUsage.total_tokens),
+            toNonNegativeNumber(lastUsage.cached_input_tokens),
+          ].join("|");
+          if (!codexFallbackUsageFingerprints.has(fingerprint)) {
+            codexFallbackUsageFingerprints.add(fingerprint);
+            session.inputTokens += inputTokens;
+            session.outputTokens += outputTokens;
+          }
         }
       }
     }
@@ -576,6 +636,12 @@ async function parseTranscript(filePath) {
   // Final consecutive error sequence
   if (consecutiveErrors >= 2) session.retrySequences++;
 
+  // Codex token_count contains cumulative totals and duplicate records.
+  if (codexMaxTotalInputTokens > 0 || codexMaxTotalOutputTokens > 0) {
+    session.inputTokens = codexMaxTotalInputTokens;
+    session.outputTokens = codexMaxTotalOutputTokens;
+  }
+
   return session;
 }
 
@@ -586,6 +652,19 @@ function isNonTrivial(session) {
   if (session.inputTokens > 0 || session.outputTokens > 0) return true;
   if (session.eventCount >= 6) return true;
   return false;
+}
+
+export function isLikelyActiveCandidate(candidate, options = {}) {
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const activeWindowMs = Number.isFinite(options.activeWindowMs)
+    ? Math.max(0, options.activeWindowMs)
+    : DEFAULT_ACTIVE_WINDOW_SECONDS * 1000;
+  if (activeWindowMs <= 0) return false;
+
+  const mtime = toNonNegativeNumber(candidate?.mtime);
+  if (!mtime) return false;
+  const ageMs = nowMs - mtime;
+  return ageMs <= activeWindowMs;
 }
 
 // ---------------------------------------------------------------------------
@@ -650,7 +729,7 @@ async function detectProjectContext(projectDir) {
           name,
           path: fp,
           sizeBytes: Buffer.byteLength(content),
-          snippet: content.slice(0, 500),
+          snippet: content.slice(0, POLICY_SNIPPET_MAX_CHARS),
         });
       } catch {
         context.policyFiles.push({ name, path: fp, error: "read_failed" });
@@ -793,7 +872,9 @@ function formatMarkdown(output) {
 // ---------------------------------------------------------------------------
 
 async function main() {
-  const { format, limit, projectDir, showHelp } = parseArgs(process.argv);
+  const { format, limit, projectDir, showHelp, activeWindowSeconds } = parseArgs(
+    process.argv,
+  );
 
   if (showHelp) {
     printUsage();
@@ -803,10 +884,18 @@ async function main() {
   // Discover transcripts
   const discovery = await discoverTranscripts(projectDir, limit);
   const candidates = discovery.candidates;
+  const nowMs = Date.now();
+  const activeWindowMs = activeWindowSeconds * 1000;
 
   // Parse each transcript
   const parsed = [];
-  for (const { path: fp } of candidates) {
+  let activeCandidatesSkipped = 0;
+  for (const candidate of candidates) {
+    if (isLikelyActiveCandidate(candidate, { nowMs, activeWindowMs })) {
+      activeCandidatesSkipped++;
+      continue;
+    }
+    const fp = candidate.path;
     const session = await parseTranscript(fp);
     if (isNonTrivial(session)) {
       parsed.push(session);
@@ -830,7 +919,9 @@ async function main() {
     collectionStats: {
       ...discovery.stats,
       requestedLimit: limit,
+      activeWindowSeconds,
       candidatesConsidered: candidates.length,
+      activeCandidatesSkipped,
       sessionsAnalyzed: parsed.length,
     },
   };
@@ -842,7 +933,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err.message || String(err));
-  process.exitCode = 1;
-});
+const currentFile = fileURLToPath(import.meta.url);
+const entryFile = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (entryFile === currentFile) {
+  main().catch((err) => {
+    console.error(err.message || String(err));
+    process.exitCode = 1;
+  });
+}

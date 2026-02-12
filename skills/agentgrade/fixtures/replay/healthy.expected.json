@@ -3,8 +3,5 @@
   "numericScore": 91.9,
   "confidence": 0.66,
   "diagnosisIds": [],
-  "topActionIds": [
-    "proactive_harden_instruction_environment_contract",
-    "proactive_enable_docs_lookup"
-  ]
+  "topActionIds": []
 }

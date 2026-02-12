@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file.
 
 Note: historical entries are reconstructed from commit history because git tags/releases were not present for these versions.
 
+## [Unreleased]
+
+### Changed
+
+- Stabilized transcript sampling in `collect-evidence`:
+  - deterministic file ordering now uses mtime + path tie-breakers
+  - default exclusion of very recent (likely in-progress) transcripts to reduce self-grading noise across concurrent runs
+  - expanded candidate window to preserve sample size after filtering active transcripts
+- Improved Codex token accounting in `collect-evidence` to avoid duplicate `token_count` inflation:
+  - prefer cumulative `total_token_usage` max values
+  - deduplicate fallback `last_token_usage` records when totals are unavailable
+- Hardened semantic payload matching in `analyze-evidence` for auto-discovered payloads:
+  - require matching `projectDir`
+  - require matching `collectedAt` timestamp
+- Added semantic lane drift guardrails in `analyze-evidence` so semantic fusion cannot swing deterministic grades beyond confidence-tier caps.
+- Added deterministic-grade-band stabilization when semantic outliers are capped, preventing cap-hit semantic variance from flipping letter grades.
+- Added deterministic best-practice auditing in `analyze-evidence`:
+  - objective prompt-orchestration control checks (`present|partial|missing|unknown`)
+  - objective MCP-policy control checks (`present|partial|missing|unknown`)
+  - explicit policy-evidence sufficiency/coverage reporting
+  - `objectiveSignals` output section with control score + confidence
+- Replaced semantic-driven proactive defaults with objective policy-backed actions derived from missing control checks.
+- Enforced recommendation confidence floor (`>= 0.60`) for ranked actions and deduplicated actions by ID across evidence/policy sources.
+- Expanded policy snippet capture in `collect-evidence` to improve objective control detection coverage.
+- Added regression tests for:
+  - collector token accounting and active-session filtering helpers
+  - semantic drift capping, deterministic-grade-band stabilization, strict semantic payload compatibility checks, and objective control-signal output
+
 ## [1.2.0] - 2026-02-12
 
 ### Changed

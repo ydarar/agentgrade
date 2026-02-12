@@ -27,7 +27,7 @@ The skill uses a 6-step workflow designed to keep execution lean while preservin
 - `bin/analyze-evidence.mjs`
   - Computes deterministic scores and confidence
   - Applies semantic lane fusion (confidence-gated)
-  - Produces diagnoses, ranked actions, decision gateway, and validation plan
+  - Produces diagnoses, objective best-practice control audit, ranked actions, decision gateway, and validation plan
 - `bin/semantic-judge.mjs`
   - Validates/normalizes embedded semantic payloads
   - Provides safe heuristic fallback when embedded payloads are missing/invalid
@@ -62,13 +62,17 @@ Deterministic categories:
 Notes:
 
 - Coverage penalties apply when session sample size is sparse.
-- Semantic fusion uses confidence-adjusted weighting.
+- Semantic fusion uses confidence-adjusted weighting plus confidence-tier delta caps to prevent oversized grade swings from semantic variance.
+- When semantic outliers hit cap limits, fused score is kept inside the deterministic letter-grade band to reduce run-to-run letter flips.
+- Prompt-orchestration and MCP-policy checks are scored via deterministic control coverage (`present|partial|missing|unknown`) in `objectiveSignals`.
+- Ranked actions are confidence-gated (`>=0.60`) and prioritized for evidence-backed and objective policy gaps over generic proactive defaults.
 - Final `numericScore` maps to fused score.
 
 ## Output surfaces
 
 - Analyzer output (`analyze-evidence.mjs`):
   - structured JSON contract for deterministic/replay testing
+  - objective control coverage and policy-evidence sufficiency signals
   - optional markdown format for human inspection
 - Skill-run report (from `SKILL.md` contract):
   - concise executive brief format
@@ -77,7 +81,7 @@ Notes:
 
 ## Evidence model
 
-- Latest 5 non-trivial sessions by default
+- Latest 5 non-trivial sessions by default (excluding likely in-progress transcripts modified in the last 120s)
 - Providers:
   - Claude: `~/.claude/projects/`
   - Codex: `~/.codex/sessions/`, `~/.codex/archived_sessions/`

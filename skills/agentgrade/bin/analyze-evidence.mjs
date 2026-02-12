@@ -37,7 +37,8 @@ const IMPACT_RANK = { high: 3, medium: 2, low: 1 };
 const EFFORT_RANK = { low: 1, medium: 2, high: 3 };
 const SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
 const SOURCE_PRIORITY = {
-  evidence_backed: 2,
+  evidence_backed: 3,
+  policy_backed: 2,
   proactive_default: 1,
 };
 
@@ -51,6 +52,186 @@ const SEMANTIC_CONFIDENCE_CONFIG = {
   fullWeightThreshold: 0.7,
   lowConfidenceFloor: 0.1,
 };
+
+const SEMANTIC_DELTA_CAP = {
+  lowConfidence: 4,
+  mediumConfidence: 6,
+  highConfidence: 8,
+  mediumThreshold: 0.7,
+  highThreshold: 0.85,
+};
+
+const ACTION_CONFIDENCE_FLOOR = 0.6;
+const POLICY_TEXT_MIN_CHARS = 200;
+const POLICY_TEXT_COVERAGE_MIN = 0.35;
+
+const PROMPT_CONTROL_DEFINITIONS = [
+  {
+    id: "plan_first_orchestration",
+    title: "Plan-first orchestration for non-trivial tasks",
+    indicatorGroups: [
+      ["plan-first", "plan first", "execution plan", "checklist"],
+      ["non-trivial", "complex task", "re-plan", "replan", "before coding"],
+    ],
+    action: {
+      id: "codify_plan_first_orchestration",
+      title: "Codify plan-first orchestration for non-trivial tasks in AGENTS.md",
+      impact: "high",
+      effort: "low",
+      tokenImpact: "medium",
+      successMetric:
+        "Non-trivial sessions explicitly start with a plan/checklist before implementation",
+      relatedDiagnoses: ["retry_loop_without_state_change", "insufficient_behavioral_evidence"],
+    },
+  },
+  {
+    id: "verification_before_done",
+    title: "Verification before completion",
+    indicatorGroups: [
+      ["verification", "validate", "validation", "run tests", "acceptance checks"],
+      ["before declaring done", "before completion", "done when", "do not ship when"],
+    ],
+    action: {
+      id: "codify_verification_gates",
+      title: "Require explicit verification gates before declaring tasks complete",
+      impact: "high",
+      effort: "low",
+      tokenImpact: "low",
+      successMetric:
+        "All completed tasks include explicit verification command evidence in-session",
+      relatedDiagnoses: ["high_tool_failure_rate", "insufficient_behavioral_evidence"],
+    },
+  },
+  {
+    id: "approval_checkpoint_guardrail",
+    title: "Approval checkpoints for destructive/sensitive operations",
+    indicatorGroups: [
+      ["approval", "confirm before", "ask before", "explicit approval"],
+      ["destructive", "sensitive", "high-impact", "risky operation"],
+    ],
+    action: {
+      id: "add_explicit_safety_approval_checkpoints",
+      title: "Add explicit approval checkpoints for sensitive/destructive operations",
+      impact: "high",
+      effort: "low",
+      tokenImpact: "low",
+      successMetric:
+        "100% of sensitive/destructive commands include pre-execution approval evidence",
+      relatedDiagnoses: ["risky_operations_without_clear_approval_gate"],
+    },
+  },
+  {
+    id: "retry_state_change_guardrail",
+    title: "Retry gate with state-change hypothesis",
+    indicatorGroups: [
+      ["retry", "retry discipline", "retry gate"],
+      ["state-change hypothesis", "state change hypothesis", "retry limit", "max retries"],
+    ],
+    action: {
+      id: "add_retry_state_change_gate",
+      title: "Require state-change hypotheses and retry limits before reruns",
+      impact: "high",
+      effort: "low",
+      tokenImpact: "medium",
+      successMetric:
+        "retry_sequences_per_session <= 0.7 with explicit state-change rationale on retries",
+      relatedDiagnoses: ["retry_loop_without_state_change", "high_tool_failure_rate"],
+    },
+  },
+  {
+    id: "run_budget_guardrail",
+    title: "Run budgets for retries/tool calls/wall-clock",
+    indicatorGroups: [
+      ["run budgets", "budget", "max retries", "max tool calls", "max wall-clock", "timeout"],
+      ["fail closed", "budget is exceeded", "exceeded budget"],
+    ],
+    action: {
+      id: "codify_run_budgets",
+      title: "Add explicit run budgets in AGENTS.md (retries, tool calls, wall-clock)",
+      impact: "high",
+      effort: "low",
+      tokenImpact: "high",
+      successMetric:
+        "waste signals/session <= 1.0 and median tokens/session drops by >=15% over 3 sessions",
+      relatedDiagnoses: ["context_bloat_or_oversized_output", "redundant_file_reads"],
+    },
+  },
+  {
+    id: "bounded_output_guardrail",
+    title: "Bounded context and tool output policy",
+    indicatorGroups: [
+      ["bounded output", "limit output", "concise output", "truncate output"],
+      ["token", "context", "tool output", "oversized output"],
+    ],
+    action: {
+      id: "codify_bounded_output_policy",
+      title: "Add bounded-output rules for tool-heavy turns",
+      impact: "medium",
+      effort: "low",
+      tokenImpact: "high",
+      successMetric:
+        "oversized_output signals trend to zero and median tokens/session decreases >=15%",
+      relatedDiagnoses: ["context_bloat_or_oversized_output", "redundant_file_reads"],
+    },
+  },
+];
+
+const MCP_CONTROL_DEFINITIONS = [
+  {
+    id: "mcp_capability_gap_gating",
+    title: "MCP recommendations gated by proven capability gaps",
+    indicatorGroups: [
+      ["mcp"],
+      ["capability gap", "proven capability gap", "no proven capability gap", "deferred"],
+    ],
+    action: {
+      id: "codify_mcp_capability_gap_policy",
+      title: "Codify MCP policy: recommend only when a proven capability gap exists",
+      impact: "medium",
+      effort: "low",
+      tokenImpact: "low",
+      successMetric:
+        "MCP recommendations are deferred unless evidence shows a concrete capability gap",
+      relatedDiagnoses: [],
+    },
+  },
+  {
+    id: "mcp_shortlist_bounded_discovery",
+    title: "Shortlist-first and bounded registry discovery",
+    indicatorGroups: [
+      ["shortlist-first", "shortlist first"],
+      ["bounded discovery", "max 3", "page budget", "registry calls"],
+    ],
+    action: {
+      id: "codify_mcp_discovery_budget",
+      title: "Codify shortlist-first MCP lookup with bounded registry-call budgets",
+      impact: "medium",
+      effort: "low",
+      tokenImpact: "low",
+      successMetric:
+        "MCP discovery logs include shortlist-first strategy and bounded call/page counts",
+      relatedDiagnoses: ["context_bloat_or_oversized_output"],
+    },
+  },
+  {
+    id: "mcp_risk_gates",
+    title: "Risk and approval gates for MCP tooling",
+    indicatorGroups: [
+      ["mcp"],
+      ["risk", "approval", "destructive", "production"],
+    ],
+    action: {
+      id: "codify_mcp_risk_gates",
+      title: "Add MCP risk gates for destructive or production-impacting capabilities",
+      impact: "medium",
+      effort: "low",
+      tokenImpact: "low",
+      successMetric:
+        "All high-risk MCP capabilities require explicit approval and risk annotations",
+      relatedDiagnoses: ["risky_operations_without_clear_approval_gate"],
+    },
+  },
+];
 
 function parseArgs(argv) {
   let format = "json";
@@ -163,6 +344,10 @@ function safeArray(value) {
 
 function safeNumber(value) {
   return Number.isFinite(value) ? value : 0;
+}
+
+function safeString(value) {
+  return typeof value === "string" ? value : "";
 }
 
 function median(values) {
@@ -358,6 +543,21 @@ function scoreToLetter(score) {
   if (score >= 70) return "C";
   if (score >= 60) return "D";
   return "F";
+}
+
+function letterBounds(letter) {
+  switch (letter) {
+    case "A":
+      return { min: 90, max: 100 };
+    case "B":
+      return { min: 80, max: 89.9 };
+    case "C":
+      return { min: 70, max: 79.9 };
+    case "D":
+      return { min: 60, max: 69.9 };
+    default:
+      return { min: 0, max: 59.9 };
+  }
 }
 
 function coveragePenaltyForSessionCount(sessionCount) {
@@ -620,7 +820,7 @@ function deriveEvidenceActions(diagnoses) {
       sourceType: "evidence_backed",
       impact: action.impact,
       effort: action.effort,
-      confidence: round2(clamp(maxConfidence, 0.55, 0.92)),
+      confidence: round2(clamp(maxConfidence, ACTION_CONFIDENCE_FLOOR, 0.92)),
       tokenImpact: action.tokenImpact,
       successMetric: action.successMetric,
       supportingDiagnoses: matched,
@@ -631,48 +831,193 @@ function deriveEvidenceActions(diagnoses) {
   return selected;
 }
 
-function deriveProactiveDefaults(evidence, semanticOutput) {
-  const defaults = [];
-  const stacks = new Set(safeArray(evidence?.projectContext?.stack));
-  const hasPolicyFiles = safeArray(evidence?.projectContext?.policyFiles).length > 0;
-  const semanticConfidence = safeNumber(semanticOutput?.confidence);
-  const environmentScore = safeNumber(semanticOutput?.dimensions?.environmentFit?.score);
+function normalizePolicyAuditText(evidence) {
+  const files = safeArray(evidence?.projectContext?.policyFiles);
+  const snippets = files
+    .map((file) => safeString(file?.snippet))
+    .filter((snippet) => snippet.length > 0);
+  const text = snippets.join("\n").toLowerCase();
+  const snippetChars = snippets.reduce((sum, snippet) => sum + snippet.length, 0);
+  const bytes = files.reduce((sum, file) => sum + safeNumber(file?.sizeBytes), 0);
+  const coverageRatio = bytes > 0 ? snippetChars / bytes : 0;
+  const hasPolicyFiles = files.length > 0;
+  const policyEvidenceSufficient = !hasPolicyFiles ||
+    snippetChars >= POLICY_TEXT_MIN_CHARS ||
+    coverageRatio >= POLICY_TEXT_COVERAGE_MIN;
 
-  // Project-fit baseline: docs lookup improves quality without hard dependency.
-  if (stacks.size > 0) {
-    defaults.push({
-      id: "proactive_enable_docs_lookup",
-      title: "Enable docs-aware MCP lookup aligned to project stack",
-      sourceType: "proactive_default",
-      impact: environmentScore < 70 ? "high" : "medium",
-      effort: "low",
-      confidence: round2(clamp(0.56 + semanticConfidence * 0.2, 0.56, 0.78)),
-      tokenImpact: "medium",
-      successMetric:
-        "Documentation queries resolve with fewer broad searches across next 3 sessions",
-      supportingDiagnoses: [],
-      supportingSemanticDimensions: ["environmentFit", "promptWorkflowQuality"],
+  return {
+    text,
+    snippetChars,
+    bytes,
+    coverageRatio: round2(coverageRatio),
+    fileCount: files.length,
+    fileNames: files.map((file) => safeString(file?.name)).filter(Boolean),
+    hasPolicyFiles,
+    policyEvidenceSufficient,
+  };
+}
+
+function evaluateControlStatus(policyText, indicatorGroups) {
+  const matches = [];
+  for (const group of indicatorGroups) {
+    const found = safeArray(group).find((term) => policyText.includes(String(term)));
+    matches.push(found ? String(found) : null);
+  }
+
+  const matchedCount = matches.filter(Boolean).length;
+  const requiredCount = indicatorGroups.length;
+  if (requiredCount === 0) return { status: "unknown", matchedTerms: [] };
+  if (matchedCount >= requiredCount) {
+    return { status: "present", matchedTerms: matches.filter(Boolean) };
+  }
+  if (matchedCount >= Math.ceil(requiredCount / 2)) {
+    return { status: "partial", matchedTerms: matches.filter(Boolean) };
+  }
+  return { status: "missing", matchedTerms: matches.filter(Boolean) };
+}
+
+function evaluateControlSet(controls, policyAudit) {
+  return controls.map((control) => {
+    if (!policyAudit.hasPolicyFiles) {
+      return {
+        id: control.id,
+        title: control.title,
+        status: "missing",
+        matchedTerms: [],
+        action: control.action,
+      };
+    }
+    if (!policyAudit.policyEvidenceSufficient) {
+      return {
+        id: control.id,
+        title: control.title,
+        status: "unknown",
+        matchedTerms: [],
+        action: control.action,
+      };
+    }
+    const evaluation = evaluateControlStatus(policyAudit.text, control.indicatorGroups);
+    return {
+      id: control.id,
+      title: control.title,
+      status: evaluation.status,
+      matchedTerms: evaluation.matchedTerms,
+      action: control.action,
+    };
+  });
+}
+
+function summarizeControlStatuses(items) {
+  const counts = {
+    present: 0,
+    partial: 0,
+    missing: 0,
+    unknown: 0,
+  };
+  for (const item of items) {
+    const status = item?.status;
+    if (status in counts) counts[status]++;
+  }
+  return counts;
+}
+
+function controlScore(items) {
+  const assessable = items.filter((item) => item.status !== "unknown");
+  if (!assessable.length) return 0;
+  const numerator = assessable.reduce((sum, item) => {
+    if (item.status === "present") return sum + 1;
+    if (item.status === "partial") return sum + 0.5;
+    return sum;
+  }, 0);
+  return round1((numerator / assessable.length) * 100);
+}
+
+export function deriveObjectiveSignals(evidence, options = {}) {
+  const policyAudit = normalizePolicyAuditText(evidence);
+  const promptOrchestrationControls = evaluateControlSet(
+    PROMPT_CONTROL_DEFINITIONS,
+    policyAudit,
+  );
+  const mcpPolicyControls = evaluateControlSet(MCP_CONTROL_DEFINITIONS, policyAudit);
+
+  const combinedControls = [...promptOrchestrationControls, ...mcpPolicyControls];
+  const statusCounts = summarizeControlStatuses(combinedControls);
+
+  let confidence = 0.55;
+  if (!policyAudit.hasPolicyFiles) {
+    confidence = 0.88;
+  } else if (policyAudit.policyEvidenceSufficient) {
+    confidence = 0.78;
+  }
+
+  return {
+    providerPromptSource: {
+      status: options.providerSourceUrl ? "present" : "missing",
+      url: options.providerSourceUrl || null,
+    },
+    policyAudit: {
+      hasPolicyFiles: policyAudit.hasPolicyFiles,
+      policyEvidenceSufficient: policyAudit.policyEvidenceSufficient,
+      policyFileCount: policyAudit.fileCount,
+      policyFileNames: policyAudit.fileNames,
+      policySnippetChars: policyAudit.snippetChars,
+      policyBytes: policyAudit.bytes,
+      policySnippetCoverageRatio: policyAudit.coverageRatio,
+    },
+    promptOrchestrationControls,
+    mcpPolicyControls,
+    summary: {
+      statusCounts,
+      controlScore: controlScore(combinedControls),
+      confidence: round2(confidence),
+    },
+  };
+}
+
+function derivePolicyActions(objectiveSignals, diagnoses) {
+  const diagnosisIds = new Set(diagnoses.map((item) => item.id));
+  const controls = [
+    ...safeArray(objectiveSignals?.promptOrchestrationControls),
+    ...safeArray(objectiveSignals?.mcpPolicyControls),
+  ];
+  const sourceConfidence = safeNumber(objectiveSignals?.summary?.confidence);
+  const providerSourceStatus = safeString(objectiveSignals?.providerPromptSource?.status);
+  const policyEvidenceSufficient = Boolean(
+    objectiveSignals?.policyAudit?.policyEvidenceSufficient,
+  );
+
+  const actions = [];
+  for (const control of controls) {
+    if (control.status !== "missing" || !control.action) continue;
+
+    const relatedDiagnoses = safeArray(control.action.relatedDiagnoses).filter((id) =>
+      diagnosisIds.has(id),
+    );
+    const diagnosisBoost = relatedDiagnoses.length > 0 ? 0.08 : 0;
+    const providerBoost = providerSourceStatus === "present" ? 0.03 : 0;
+    const evidenceFloor = policyEvidenceSufficient ? 0.62 : 0.55;
+    const confidence = round2(clamp(
+      sourceConfidence + diagnosisBoost + providerBoost,
+      evidenceFloor,
+      0.9,
+    ));
+
+    actions.push({
+      id: control.action.id,
+      title: control.action.title,
+      sourceType: "policy_backed",
+      impact: control.action.impact,
+      effort: control.action.effort,
+      confidence,
+      tokenImpact: control.action.tokenImpact,
+      successMetric: control.action.successMetric,
+      supportingDiagnoses: relatedDiagnoses,
+      supportingSemanticDimensions: [],
+      supportingControls: [control.id],
     });
   }
 
-  // Policy baseline: ensure instruction file is project-environment specific.
-  if (hasPolicyFiles) {
-    defaults.push({
-      id: "proactive_harden_instruction_environment_contract",
-      title: "Harden instruction file with project-specific environment contract",
-      sourceType: "proactive_default",
-      impact: "medium",
-      effort: "low",
-      confidence: round2(clamp(0.58 + semanticConfidence * 0.18, 0.58, 0.8)),
-      tokenImpact: "low",
-      successMetric:
-        "Instruction file explicitly defines environment tooling, verification commands, and guardrails",
-      supportingDiagnoses: [],
-      supportingSemanticDimensions: ["instructionQuality", "decisionQuality"],
-    });
-  }
-
-  return defaults;
+  return actions;
 }
 
 function rankActions(actions) {
@@ -693,10 +1038,39 @@ function rankActions(actions) {
   return sorted;
 }
 
-function deriveActions(diagnoses, evidence, semanticOutput, maxActions) {
+function mergeActionsById(actions) {
+  const selected = new Map();
+  for (const action of actions) {
+    const existing = selected.get(action.id);
+    if (!existing) {
+      selected.set(action.id, action);
+      continue;
+    }
+
+    const sourceDelta = (SOURCE_PRIORITY[action.sourceType] || 0) -
+      (SOURCE_PRIORITY[existing.sourceType] || 0);
+    if (sourceDelta > 0) {
+      selected.set(action.id, action);
+      continue;
+    }
+    if (sourceDelta < 0) {
+      continue;
+    }
+
+    if (safeNumber(action.confidence) > safeNumber(existing.confidence)) {
+      selected.set(action.id, action);
+    }
+  }
+  return [...selected.values()];
+}
+
+function deriveActions(diagnoses, objectiveSignals, maxActions) {
   const evidenceBacked = deriveEvidenceActions(diagnoses);
-  const proactiveDefaults = deriveProactiveDefaults(evidence, semanticOutput);
-  const ranked = rankActions([...evidenceBacked, ...proactiveDefaults]);
+  const policyBacked = derivePolicyActions(objectiveSignals, diagnoses);
+  const deduped = mergeActionsById([...evidenceBacked, ...policyBacked]);
+  const ranked = rankActions(deduped).filter((action) =>
+    action.confidence >= ACTION_CONFIDENCE_FLOOR,
+  );
   return ranked.slice(0, Math.max(1, maxActions));
 }
 
@@ -749,6 +1123,57 @@ function executionTemplateForAction(actionId, actionTitle) {
           "At least 3 non-trivial sessions are captured and confidence reaches >= 0.6.",
         rollback:
           "No repository rollback needed (temporary evidence file can be removed when done).",
+      };
+    case "codify_plan_first_orchestration":
+      return {
+        firstStep:
+          "Edit AGENTS.md or CLAUDE.md to require plan-first behavior for non-trivial tasks and re-plan after failed attempts.",
+        filesTouched: ["AGENTS.md", "CLAUDE.md"],
+        verificationCommand:
+          "rg -n \"plan-first|execution plan|non-trivial|re-plan\" AGENTS.md CLAUDE.md",
+        doneWhen:
+          "Instruction file encodes plan-first and re-plan rules that are applied in subsequent sessions.",
+        rollback:
+          "Revert instruction-file edits with git restore AGENTS.md CLAUDE.md.",
+      };
+    case "codify_verification_gates":
+      return {
+        firstStep:
+          "Add explicit verification-before-done rules and required commands in AGENTS.md or CLAUDE.md.",
+        filesTouched: ["AGENTS.md", "CLAUDE.md"],
+        verificationCommand:
+          "rg -n \"verification|before declaring done|npm test|npm run check\" AGENTS.md CLAUDE.md",
+        doneWhen:
+          "Each non-trivial task completion includes verification command evidence.",
+        rollback:
+          "Revert instruction-file edits with git restore AGENTS.md CLAUDE.md.",
+      };
+    case "codify_run_budgets":
+    case "codify_bounded_output_policy":
+      return {
+        firstStep:
+          "Define run budgets and bounded-output rules in AGENTS.md or CLAUDE.md for tool-heavy tasks.",
+        filesTouched: ["AGENTS.md", "CLAUDE.md"],
+        verificationCommand:
+          "rg -n \"Run Budgets|Max retries|Max tool calls|Max wall-clock|bounded output|token\" AGENTS.md CLAUDE.md",
+        doneWhen:
+          "Budget and output-bound rules are present and token/waste metrics trend downward over next 3 sessions.",
+        rollback:
+          "Revert instruction-file edits with git restore AGENTS.md CLAUDE.md.",
+      };
+    case "codify_mcp_capability_gap_policy":
+    case "codify_mcp_discovery_budget":
+    case "codify_mcp_risk_gates":
+      return {
+        firstStep:
+          "Add MCP policy clauses covering capability-gap gating, shortlist-first lookup, and risk approval gates.",
+        filesTouched: ["AGENTS.md", "CLAUDE.md"],
+        verificationCommand:
+          "rg -n \"MCP|capability gap|shortlist-first|risk|approval\" AGENTS.md CLAUDE.md",
+        doneWhen:
+          "MCP decisions are explicitly bounded by capability evidence, lookup budgets, and risk gates.",
+        rollback:
+          "Revert instruction-file edits with git restore AGENTS.md CLAUDE.md.",
       };
     default:
       return {
@@ -816,6 +1241,24 @@ function deriveKeyDrivers(categoryScores, diagnoses, context = {}) {
 
   for (const diagnosis of diagnoses.slice(0, 2)) {
     drivers.push(`${diagnosis.id} (${diagnosis.severity}, c=${diagnosis.confidence})`);
+  }
+
+  const promptControls = safeArray(
+    context.objectiveSignals?.promptOrchestrationControls,
+  );
+  const mcpControls = safeArray(context.objectiveSignals?.mcpPolicyControls);
+  const missingPromptControls = promptControls
+    .filter((control) => control.status === "missing")
+    .map((control) => control.id);
+  const missingMcpControls = mcpControls
+    .filter((control) => control.status === "missing")
+    .map((control) => control.id);
+
+  if (missingPromptControls.length > 0) {
+    drivers.push(`missing prompt controls: ${missingPromptControls.slice(0, 2).join(", ")}`);
+  }
+  if (missingMcpControls.length > 0) {
+    drivers.push(`missing MCP controls: ${missingMcpControls.slice(0, 1).join(", ")}`);
   }
 
   if (!drivers.length) {
@@ -900,6 +1343,48 @@ function computeAppliedSemanticWeight(
   );
 }
 
+export function computeSemanticDeltaCap(semanticConfidence) {
+  const confidence = clamp(safeNumber(semanticConfidence), 0, 1);
+  if (confidence >= SEMANTIC_DELTA_CAP.highThreshold) {
+    return SEMANTIC_DELTA_CAP.highConfidence;
+  }
+  if (confidence >= SEMANTIC_DELTA_CAP.mediumThreshold) {
+    return SEMANTIC_DELTA_CAP.mediumConfidence;
+  }
+  return SEMANTIC_DELTA_CAP.lowConfidence;
+}
+
+function fuseScoresWithSemanticCap({
+  deterministicScore,
+  semanticScore,
+  semanticWeightApplied,
+  semanticConfidence,
+}) {
+  const rawSemanticDelta = (semanticScore - deterministicScore) * semanticWeightApplied;
+  const semanticDeltaCap = computeSemanticDeltaCap(semanticConfidence);
+  const semanticDeltaApplied = clamp(rawSemanticDelta, -semanticDeltaCap, semanticDeltaCap);
+  const fusedScore = round1(clamp(deterministicScore + semanticDeltaApplied, 0, 100));
+
+  return {
+    fusedScore,
+    semanticDeltaRaw: round1(rawSemanticDelta),
+    semanticDeltaApplied: round1(semanticDeltaApplied),
+    semanticDeltaCap,
+    semanticDeltaCapped: Math.abs(rawSemanticDelta) > semanticDeltaCap,
+  };
+}
+
+function keepScoreInsideDeterministicLetterBand(
+  deterministicScore,
+  deterministicLetterGrade,
+  semanticDeltaApplied,
+) {
+  const bounds = letterBounds(deterministicLetterGrade);
+  const minDelta = round1(bounds.min - deterministicScore);
+  const maxDelta = round1(bounds.max - deterministicScore);
+  return round1(clamp(semanticDeltaApplied, minDelta, maxDelta));
+}
+
 function deriveHybridKeyDrivers({
   deterministicDrivers,
   semanticOutput,
@@ -940,6 +1425,9 @@ export function analyzeEvidence(evidence, options = {}) {
     0.3,
     0.9,
   );
+  const objectiveSignals = deriveObjectiveSignals(evidence || {}, {
+    providerSourceUrl,
+  });
 
   const metrics = deriveMetrics(evidence || {});
   const categoryScores = {
@@ -983,12 +1471,21 @@ export function analyzeEvidence(evidence, options = {}) {
     semanticConfidenceThreshold,
   );
   const deterministicWeightApplied = round2(clamp(1 - semanticWeightApplied, 0.4, 0.9));
-  const fusedScore = round1(clamp(
-    deterministicScore * deterministicWeightApplied +
-      semanticScore * semanticWeightApplied,
-    0,
-    100,
-  ));
+  const fused = fuseScoresWithSemanticCap({
+    deterministicScore,
+    semanticScore,
+    semanticWeightApplied,
+    semanticConfidence,
+  });
+  const semanticDeltaBandAdjusted = fused.semanticDeltaCapped;
+  const semanticDeltaApplied = semanticDeltaBandAdjusted
+    ? keepScoreInsideDeterministicLetterBand(
+      deterministicScore,
+      deterministicLetterGrade,
+      fused.semanticDeltaApplied,
+    )
+    : fused.semanticDeltaApplied;
+  const fusedScore = round1(clamp(deterministicScore + semanticDeltaApplied, 0, 100));
   const deltaFromDeterministic = round1(fusedScore - deterministicScore);
   const letterGrade = scoreToLetter(fusedScore);
   const confidence = round2(clamp(
@@ -998,11 +1495,12 @@ export function analyzeEvidence(evidence, options = {}) {
     0.95,
   ));
 
-  const topActions = deriveActions(diagnoses, evidence || {}, semanticOutput, maxActions);
+  const topActions = deriveActions(diagnoses, objectiveSignals, maxActions);
   const actionGateway = deriveActionGateway(topActions);
   const deterministicDrivers = deriveKeyDrivers(categoryScores, diagnoses, {
     sessionCount: metrics.sessionCount,
     coveragePenalty,
+    objectiveSignals,
   });
   const keyDrivers = deriveHybridKeyDrivers({
     deterministicDrivers,
@@ -1039,6 +1537,11 @@ export function analyzeEvidence(evidence, options = {}) {
       semanticWeightApplied,
       fusedScore,
       deltaFromDeterministic,
+      semanticDeltaRaw: fused.semanticDeltaRaw,
+      semanticDeltaApplied,
+      semanticDeltaCap: fused.semanticDeltaCap,
+      semanticDeltaCapped: fused.semanticDeltaCapped,
+      semanticDeltaBandAdjusted,
       categoryBreakdown: {
         reliability: {
           score: categoryScores.reliability,
@@ -1068,6 +1571,7 @@ export function analyzeEvidence(evidence, options = {}) {
       keyFindings: semanticOutput.keyFindings,
       riskFlags: semanticOutput.riskFlags,
     },
+    objectiveSignals,
     metrics: {
       sessionCount: metrics.sessionCount,
       totalToolCalls: metrics.totalToolCalls,
@@ -1160,6 +1664,41 @@ export function formatAnalysisMarkdown(analysis) {
   } else {
     lines.push("- Execution cards: none (no high-confidence actions).");
   }
+  lines.push("");
+
+  lines.push("## Objective Signals\n");
+  const objectiveSignals = analysis.objectiveSignals || {};
+  const policyAudit = objectiveSignals.policyAudit || {};
+  const promptCounts = summarizeControlStatuses(
+    safeArray(objectiveSignals.promptOrchestrationControls),
+  );
+  const mcpCounts = summarizeControlStatuses(safeArray(objectiveSignals.mcpPolicyControls));
+  lines.push(
+    `- **Provider prompt source**: ${objectiveSignals.providerPromptSource?.status || "unknown"}`,
+  );
+  lines.push(
+    `- **Policy evidence**: ${
+      policyAudit.hasPolicyFiles
+        ? policyAudit.policyEvidenceSufficient
+          ? "sufficient"
+          : "insufficient"
+        : "no policy file detected"
+    }`,
+  );
+  if (policyAudit.hasPolicyFiles) {
+    lines.push(
+      `- **Policy coverage**: files=${policyAudit.policyFileCount}, snippetChars=${policyAudit.policySnippetChars}, coverageRatio=${policyAudit.policySnippetCoverageRatio}`,
+    );
+  }
+  lines.push(
+    `- **Prompt controls**: present=${promptCounts.present}, partial=${promptCounts.partial}, missing=${promptCounts.missing}, unknown=${promptCounts.unknown}`,
+  );
+  lines.push(
+    `- **MCP controls**: present=${mcpCounts.present}, partial=${mcpCounts.partial}, missing=${mcpCounts.missing}, unknown=${mcpCounts.unknown}`,
+  );
+  lines.push(
+    `- **Objective score**: ${objectiveSignals.summary?.controlScore ?? 0} (confidence ${objectiveSignals.summary?.confidence ?? 0})`,
+  );
   lines.push("");
 
   lines.push("## Gradecard\n");
@@ -1298,10 +1837,11 @@ async function pathExists(inputPath) {
   }
 }
 
-function semanticPayloadMatchesEvidence(payload, evidence, options = {}) {
+export function semanticPayloadMatchesEvidence(payload, evidence, options = {}) {
   if (!payload || typeof payload !== "object") return false;
 
   const requireProjectMatch = Boolean(options.requireProjectMatch);
+  const requireCollectedAtMatch = Boolean(options.requireCollectedAtMatch);
   const evidenceProject = typeof evidence?.projectDir === "string" &&
       evidence.projectDir.trim()
     ? path.resolve(evidence.projectDir)
@@ -1311,7 +1851,7 @@ function semanticPayloadMatchesEvidence(payload, evidence, options = {}) {
     ? path.resolve(payload.projectDir)
     : null;
 
-  if (requireProjectMatch && evidenceProject && !payloadProject) {
+  if (requireProjectMatch && !payloadProject) {
     return false;
   }
   if (evidenceProject && payloadProject && evidenceProject !== payloadProject) {
@@ -1326,6 +1866,9 @@ function semanticPayloadMatchesEvidence(payload, evidence, options = {}) {
       payload.collectedAt.trim()
     ? payload.collectedAt.trim()
     : null;
+  if (requireCollectedAtMatch && (!evidenceCollectedAt || !payloadCollectedAt)) {
+    return false;
+  }
   if (evidenceCollectedAt && payloadCollectedAt && evidenceCollectedAt !== payloadCollectedAt) {
     return false;
   }
@@ -1352,9 +1895,9 @@ async function main() {
     try {
       const parsed = await readSemanticJudgeInput(semanticInputPath);
       if (!explicitSemanticPath) {
-        const autoPathIsDefault = autoSemanticPath === "/tmp/agentgrade-semantic.json";
         const compatible = semanticPayloadMatchesEvidence(parsed, evidence, {
-          requireProjectMatch: autoPathIsDefault,
+          requireProjectMatch: true,
+          requireCollectedAtMatch: true,
         });
         semanticJudgeOutput = compatible ? parsed : null;
       } else {
