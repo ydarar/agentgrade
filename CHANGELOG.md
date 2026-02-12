@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 Note: historical entries are reconstructed from commit history because git tags/releases were not present for these versions.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-02-12
 
 ### Changed
 
@@ -14,11 +14,13 @@ Note: historical entries are reconstructed from commit history because git tags/
   - `skills/README.md` is focused on standalone copy-based distribution.
   - `skills/agentgrade/README.md` is focused on architecture/internals.
 - Updated `.gitignore` to ignore `/demos`.
+- Standardized agent output to a terminal-first compact report format with fixed labeled sections and key-value lines for scanability.
+- Added prompt/workflow best-practice alignment checks as a soft semantic assessment (`present|partial|missing`) for `AGENTS.md`/`CLAUDE.md` (not exact phrase matching).
 
 ### Notes
 
-- No runtime behavior changes are included in this release-notes draft.
-- Source commits: `3fe1461`, `c9f5f5e`.
+- No runtime behavior changes are included in this release.
+- Source commits: `3fe1461`, `c9f5f5e`, `5a33f23`.
 
 ## [1.1.0] - 2026-02-11
 
