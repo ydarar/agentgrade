@@ -9,10 +9,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const packageRoot = path.resolve(__dirname, "..");
 const sourceSkillDir = path.join(packageRoot, "skills", "agentgrade");
-const codexHome = process.env.CODEX_HOME
-  ? path.resolve(process.env.CODEX_HOME)
-  : path.join(os.homedir(), ".codex");
-const targetSkillDir = path.join(codexHome, "skills", "agentgrade");
+const targetSkillDirs = [
+  path.join(os.homedir(), ".codex", "skills", "agentgrade"),
+  path.join(os.homedir(), ".claude", "skills", "agentgrade")
+];
 
 function printHelp() {
   console.log(`agentgrade - skill installer
@@ -26,11 +26,8 @@ Usage:
 Commands:
   install    Install or replace the agentgrade skill (default)
   uninstall  Remove the installed agentgrade skill
-  where      Print install target path
+  where      Print install target paths
   help       Show this help
-
-Environment:
-  CODEX_HOME Override Codex home directory (default: ~/.codex)
 `);
 }
 
@@ -54,19 +51,27 @@ async function installSkill() {
     return;
   }
 
-  await mkdir(path.dirname(targetSkillDir), { recursive: true });
-  await rm(targetSkillDir, { recursive: true, force: true });
-  await cp(sourceSkillDir, targetSkillDir, { recursive: true });
+  for (const targetSkillDir of targetSkillDirs) {
+    await mkdir(path.dirname(targetSkillDir), { recursive: true });
+    await rm(targetSkillDir, { recursive: true, force: true });
+    await cp(sourceSkillDir, targetSkillDir, { recursive: true });
+  }
 
   console.log("Installed skill: agentgrade");
-  console.log(`Target: ${targetSkillDir}`);
-  console.log("Use in your runtime: $agentgrade");
+  for (const targetSkillDir of targetSkillDirs) {
+    console.log(`Target: ${targetSkillDir}`);
+  }
+  console.log("Use in Claude Code/Codex runtime: $agentgrade");
 }
 
 async function uninstallSkill() {
-  await rm(targetSkillDir, { recursive: true, force: true });
+  for (const targetSkillDir of targetSkillDirs) {
+    await rm(targetSkillDir, { recursive: true, force: true });
+  }
   console.log("Removed skill: agentgrade");
-  console.log(`Target: ${targetSkillDir}`);
+  for (const targetSkillDir of targetSkillDirs) {
+    console.log(`Target: ${targetSkillDir}`);
+  }
 }
 
 async function main() {
@@ -83,7 +88,7 @@ async function main() {
   }
 
   if (cmd === "where") {
-    console.log(targetSkillDir);
+    console.log(targetSkillDirs.join("\n"));
     return;
   }
 

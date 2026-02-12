@@ -1,7 +1,7 @@
 # Agentgrade Skills Pack
 
 This folder is a standalone distribution of reusable skills.
-It is designed to be copied directly into a Codex skills directory.
+It is designed to be copied into a Codex or Claude Code skills directory.
 
 ## Easiest install (recommended)
 
@@ -19,23 +19,28 @@ npx agentgrade install
 ## Manual install (macOS/Linux)
 
 ```bash
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
-rm -rf "${CODEX_HOME:-$HOME/.codex}/skills/agentgrade"
-cp -R ./skills/agentgrade "${CODEX_HOME:-$HOME/.codex}/skills/"
+mkdir -p "$HOME/.codex/skills" "$HOME/.claude/skills"
+rm -rf "$HOME/.codex/skills/agentgrade" "$HOME/.claude/skills/agentgrade"
+cp -R ./skills/agentgrade "$HOME/.codex/skills/"
+cp -R ./skills/agentgrade "$HOME/.claude/skills/"
 ```
 
 ## Manual install (Windows PowerShell)
 
 ```powershell
-$codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
+$codexHome = Join-Path $HOME ".codex"
+$claudeHome = Join-Path $HOME ".claude"
 New-Item -ItemType Directory -Force -Path (Join-Path $codexHome "skills") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $claudeHome "skills") | Out-Null
 Remove-Item -Recurse -Force (Join-Path $codexHome "skills\\agentgrade") -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force (Join-Path $claudeHome "skills\\agentgrade") -ErrorAction SilentlyContinue
 Copy-Item -Recurse -Force ".\\skills\\agentgrade" (Join-Path $codexHome "skills\\agentgrade")
+Copy-Item -Recurse -Force ".\\skills\\agentgrade" (Join-Path $claudeHome "skills\\agentgrade")
 ```
 
 ## Verify install
 
-1. Start a Codex session in any repo.
+1. Start a Claude Code or Codex session in any repo.
 2. Invoke `$agentgrade`.
 3. Confirm the output includes `Gradecard (A-F)`.
 
@@ -66,7 +71,7 @@ Recommended:
 npx agentgrade uninstall
 ```
 
-Manual (any platform): remove `<CODEX_HOME>/skills/agentgrade`.
+Manual (any platform): remove `<HOME>/.codex/skills/agentgrade` or `<HOME>/.claude/skills/agentgrade`.
 
 ## Versioning
 
