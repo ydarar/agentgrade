@@ -1,55 +1,28 @@
-# Agent Prompt Best Practices (Claude + Codex)
+# Prompt Best-Practice Source Policy (Live, Provider-Aware)
 
-Use this checklist when producing guidance. Default to local transcript evidence and bundled references so recommendations stay fast and reproducible.
+Use this policy to avoid stale/hardcoded prompt guidance.
+For prompt best-practice recommendations, always fetch the provider doc live and map guidance to observed transcript evidence.
 
-## Keep prompts objective and verifiable
+## Provider-to-source mapping (mandatory)
 
-- Define a concrete task outcome before writing prompt text.
-- Add acceptance criteria that can be tested (for example: tests pass, no scope drift, no secret exposure).
-- Prefer constraints over style instructions.
-- Keep objective-to-context ratio high; remove context that does not affect current task decisions.
+- Codex/OpenAI runtime -> `https://help.openai.com/en/articles/6654000-best-practices-for-prompt-engineering-with-the-openai-api`
+- Claude/Anthropic runtime -> `https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices`
 
-## Structure prompts for reliability
+## Retrieval and usage rules
 
-- Use explicit sections: `Goal`, `Context`, `Constraints`, `Deliverable`, `Validation`.
-- Include project-specific paths and allowed boundaries.
-- Specify tool and runtime constraints (`allowedTools`, budgets, timeout, retries).
-- Require strict output schemas when downstream automation parses output.
+1. Select the URL from the active invoking runtime.
+2. Fetch exactly one mapped URL for prompt guidance per run.
+3. Extract only guidance relevant to observed failures/waste in evidence.
+4. Cite the URL and retrieval date in `Sources`.
+5. Do not output prompt best-practice actions that are not grounded in:
+   - fetched provider guidance, and
+   - transcript/repo evidence.
 
-## Improve reasoning quality without over-constraining
+## Failure mode
 
-- Ask for assumptions when context is missing.
-- Ask for ranked options with tradeoffs for architecture choices.
-- Require evidence references when citing codebase facts.
-- Prefer fail-closed behavior for uncertain/high-risk operations.
-- Rank recommended changes by `impact`, `effort`, and `confidence`.
-
-## Prompt anti-patterns to flag
-
-- Vague goals ("improve this", "optimize everything").
-- No scope boundary or file constraints.
-- No validation step after edits.
-- Excessive retries without state change.
-- Hidden side effects (editing infra or secrets without explicit approval).
-- Reposting large unchanged context each turn with no new signal.
-
-## Suggested "agent contract" block
-
-```text
-Goal:
-Context:
-Allowed Scope:
-Disallowed Actions:
-Tool Budget:
-Quality Gates:
-Output Format:
-```
-
-## Source policy (V2 default)
-
-- Do not perform provider-doc web refresh by default.
-- Use this local reference pack for baseline recommendations.
-- If the user explicitly asks for live-source verification, fetch and cite official docs with retrieval date.
+- If the mapped URL cannot be fetched, report `prompt-guidance source unavailable`.
+- Do not substitute static/hardcoded suggestion lists.
+- Limit prompt-best-practice confidence to `<= 0.55` until live source retrieval succeeds.
 
 ---
 
@@ -93,10 +66,9 @@ Fill with project-specific commands, directories, and policies.
 - Enforce retry limits and timeout budgets.
 
 ## Prompting Defaults
-- Always restate task and constraints before editing.
-- Surface assumptions and risks explicitly.
-- Include file references in explanations.
-- Keep prompts scoped to active objective; avoid dumping stale context.
+- Provider source URL:
+- Retrieved on:
+- Evidence-linked defaults (max 4 bullets, mapped from live provider doc):
 
 ## MCP Policy
 - Keep minimum required MCP servers only.

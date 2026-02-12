@@ -9,8 +9,10 @@ For canonical package install/activation and uninstall instructions, see [`../RE
 
 - `agentgrade/SKILL.md`
 - `agentgrade/bin/collect-evidence.mjs`
+- `agentgrade/bin/analyze-evidence.mjs`
 - `agentgrade/agents/openai.yaml`
 - `agentgrade/references/*.md`
+- `agentgrade/fixtures/replay/*.json`
 
 ## Standalone manual install (macOS/Linux)
 
