@@ -29,7 +29,7 @@ Locating the collector script: resolve `bin/collect-evidence.mjs` relative to th
 - Only emit interventions with confidence >= 0.6 and specific evidence.
 - If transcripts are unavailable, use repo-only fallback and cap confidence at 0.55.
 - Use shortlist-first MCP discovery. Do not crawl the full MCP registry unless the user explicitly requests exhaustive search.
-- Output must be compact-first by default. Do not emit long-form analysis unless the user explicitly asks for detailed output.
+- Output must use a single executive brief format by default. Do not emit long-form analysis unless the user explicitly asks for detailed output.
 
 ## Step 1: Collect evidence (1 Bash call)
 
@@ -149,20 +149,14 @@ For each diagnosis include:
   - use bounded fallback discovery only when shortlist coverage is insufficient
   - avoid full-registry crawl by default
 
-### E) Action gateway (mandatory, post-recommendation)
+### E) Decision needed (mandatory, post-recommendation)
 
 - Always include an explicit user decision gate immediately after `Top Actions`.
 - Present exactly three choices:
   1. `Create execution plan` (recommended)
   2. `Execute top action now`
   3. `Recommendations only`
-- Add one execution card per top action with:
-  - `firstStep` (single concrete command or first edit)
-  - `filesTouched` (expected paths)
-  - `verificationCommand` (exact command)
-  - `doneWhen` (measurable completion condition)
-  - `rollback` (how to undo safely)
-- If user picks option 1, produce a compact 3-session plan tied to validation metrics.
+- If user picks option 1, produce a concise 3-session plan tied to validation metrics.
 - If user picks option 2, execute only the chosen action with approval checkpoints for risky steps.
 - If user picks option 3, stop after recommendations and validation guidance.
 
@@ -185,60 +179,54 @@ If transcript discovery fails or access is blocked:
 
 ## Output format
 
-Default to a terminal-first compact layout with fixed labels:
+Use one executive audience format only:
 
 ```text
-AGENTGRADE REPORT (COMPACT)
+Agentgrade Executive Brief
 
-[GRADE]
-letter=<A-F>  score=<0-100>  confidence=<0.00-0.95>
+Overall assessment
+- Grade: <A-F> (<0-100>/100)
+- Confidence: <0.00-0.95>
+- Review window: <n sessions, date range, provider>
 
-[KEY DRIVERS]
-1) ...
-2) ...
-3) ...
+What is working
+- ...
 
-[EVIDENCE WINDOW]
-sessions=<n> (<date range>, <provider>)
-...
+Primary issue
+- ...
 
-[TOP ACTIONS]
-1) <action>
-   impact=<low|medium|high> effort=<low|medium|high> confidence=<0.00-0.95>
-   success_metric=<measurable metric>
-...
+Why this matters
+- ...
 
-[ACTION GATEWAY]
-Choose one:
+Top actions (ranked)
+1. <action>
+   Impact: <low|medium|high> | Effort: <low|medium|high> | Confidence: <0.00-0.95>
+   Success metric: <measurable metric>
+2. ...
+3. ...
+
+Expected result over next 3 sessions
+- ...
+
+MCP recommendation
+- <recommendations or Deferred: No proven capability gap.>
+
+Decision needed
 1. Create execution plan (recommended)
 2. Execute top action now
 3. Recommendations only
 
-[EXECUTION CARDS]
-Action 1
-first_step=...
-files=...
-verify=...
-done_when=...
-rollback=...
-
-[MCP]
-<recommendations or Deferred: No proven capability gap.>
-
-[VALIDATION TARGETS: NEXT 3 SESSIONS]
-...
-
-[SOURCES]
-...
+Sources
+- ...
 ```
 
 Formatting constraints:
 
-- Use uppercase bracketed section labels exactly once per section (for terminal scanning).
-- Prefer key-value lines (`field=value`) over prose paragraphs.
-- Keep output concise (target <= 220 words outside execution cards/code patches).
-- `Top Actions`: max 3 actions, each with `impact`, `effort`, `confidence`, `success_metric`.
-- `Action Gateway`: always include exactly 3 numbered choices.
+- Use plain-language section headings in title case.
+- Avoid bracketed machine labels and avoid snake_case/camelCase field names in the final report.
+- Keep output concise (target <= 280 words).
+- `Top actions`: max 3 actions, each with impact, effort, confidence, and a measurable success metric.
+- `Decision needed`: always include exactly 3 numbered choices.
 - Do not emit long-form analysis unless user explicitly requests detailed output.
 
 Content constraints:

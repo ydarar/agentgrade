@@ -58,21 +58,21 @@ The skill always includes:
 
 - `Evidence Snapshot`
 - `Top Actions (max 3)`
-- `Action Gateway` (choose plan, execute, or recommendations-only)
+- `Decision Needed` (choose plan, execute, or recommendations-only)
 - `Gradecard (A-F)`
 - `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
 - `MCP Recommendations` (or deferred)
 - `Validation Plan`
 - `Sources`
 
-Default mode is compact-first (no long-form narrative sections unless explicitly requested), using terminal-friendly labeled blocks:
+Default mode is a single executive brief format (no long-form narrative unless explicitly requested), using plain-language sections:
 
-- `AGENTGRADE REPORT (COMPACT)`
-- `[GRADE]`, `[KEY DRIVERS]`, `[EVIDENCE WINDOW]`
-- `[TOP ACTIONS]`, `[ACTION GATEWAY]`, `[EXECUTION CARDS]`
-- `[MCP]`, `[VALIDATION TARGETS: NEXT 3 SESSIONS]`, `[SOURCES]`
+- `Agentgrade Executive Brief`
+- `Overall assessment`, `What is working`, `Primary issue`
+- `Top actions (ranked)`, `Expected result over next 3 sessions`
+- `MCP recommendation`, `Decision needed`, `Sources`
 
-Use key-value lines where possible (`field=value`) for scanability in CLI output.
+Avoid bracketed machine labels and code-style field naming in final output.
 
 ## Deterministic replay tests
 
