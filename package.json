@@ -1,7 +1,7 @@
 {
   "name": "agentgrade",
   "version": "1.0.0",
-  "description": "Install and manage the Agentgrade open-standard skill pack for Claude/Codex workflows.",
+  "description": "Install and manage the Agentgrade skill pack for Claude/Codex workflows.",
   "type": "module",
   "bin": {
     "agentgrade": "bin/agentgrade.mjs"

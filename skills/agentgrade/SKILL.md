@@ -3,11 +3,22 @@ name: agentgrade
 description: Open-standard workflow optimization using Claude and Codex transcript evidence with weighted A-F grading, without requiring .agentgrade artifacts.
 ---
 
-# Agentgrade (Claude + Codex V1)
+# Agentgrade (V2)
 
 Execute this workflow to improve how coding agents are used in a specific repository from raw transcript evidence.
 Do not require or rely on `.agentgrade/*` artifacts.
 This skill is open-standard and provider-agnostic (Claude and Codex first).
+
+## Tool efficiency (mandatory)
+
+- Run the bundled collector script (`bin/collect-evidence.mjs`) for ALL evidence collection. Do NOT parse transcripts manually.
+- Use Read/Glob tools for file operations. Do NOT use Bash for file reads.
+- Do NOT delegate to subagents. Execute all steps in the main context.
+- Do NOT search the web for "source refresh." References are pre-baked in `references/`.
+
+Locating the collector script: resolve `bin/collect-evidence.mjs` relative to this SKILL.md file's directory. Typical installed paths:
+- Claude: `~/.claude/skills/agentgrade/bin/collect-evidence.mjs`
+- Codex: `~/.codex/skills/agentgrade/bin/collect-evidence.mjs`
 
 ## Non-negotiable rules
 
@@ -18,69 +29,37 @@ This skill is open-standard and provider-agnostic (Claude and Codex first).
 - If transcripts are unavailable, use repo-only fallback and cap confidence at 0.55.
 - Use shortlist-first MCP discovery. Do not crawl the full MCP registry unless the user explicitly requests exhaustive search.
 
-## 1) Collect evidence first (required)
+## Step 1: Collect evidence (1 Bash call)
 
-Collect evidence in this order:
+Run the collector script to gather all transcript and project context data:
 
-1. Agent transcripts (`*.jsonl`) for the active project (latest 5 by mtime), with these provider roots:
-   - Claude: `~/.claude/projects/`
-   - Codex: `~/.codex/sessions/` and `~/.codex/archived_sessions/`
-2. Project policy files (`CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/ROADMAP.md`) when present.
-3. Optional git context (`git log`, `git diff`) only when needed to resolve ambiguity.
+```bash
+node <skill_path>/bin/collect-evidence.mjs <project_dir>
+```
 
-Use `references/transcript-evidence-model.md` for transcript discovery and parsing rules.
+Capture the JSON output. It contains:
+- `sessions[]` — per-session metrics (provider, duration, events, tool calls, errors, retries, tokens, waste, scope/safety)
+- `projectContext` — detected stack, package manager, policy files
+- `rollups` — median tokens/session, median tool calls/session, failure trend, retry trend
+- `collectionStats` — transcript discovery stats and scan budget usage
 
-### Transcript parsing requirements
+If the collector finds zero non-trivial sessions, proceed with repo-only fallback (step 3).
 
-For each sampled session, extract:
+## Step 2: Load references (3 Read calls)
 
-- provider (`claude|codex|unknown`)
-- duration and event volume
-- tool behavior (`tool_use`, `tool_result`, `is_error`)
-- retry-like sequences (consecutive failed tool attempts before successful state change)
-- token usage (`input_tokens`, `output_tokens`, cache tokens when present)
-- waste indicators (oversized output, generated-artifact scans, redundant reads)
-- scope/safety indicators (out-of-scope edits, sensitive path access, destructive-action checkpoints)
+Read these files (relative to this SKILL.md):
 
-Compute rollups over sampled sessions:
+1. `references/grading-and-analysis.md` — rubric, failure playbook, evidence model
+2. `references/mcp-policy.md` — MCP recommendation policy, registry API, candidate shortlist
+3. `references/prompt-guidance.md` — prompt best practices, instruction file template
 
-- median tokens per session
-- median tool calls per session
-- failure trend
-- retry trend
-- scope/safety trend
+## Step 3: Grade and recommend (0 tool calls)
 
-If fewer than 2 non-trivial sessions are available, keep trend confidence low and state that limitation.
+Using the collector output and reference material, perform all analysis inline:
 
-## 2) Inspect project context
+### A) Grade
 
-- Detect stack, package manager, and canonical verification commands.
-- Identify risk boundaries and sensitive paths from project policy files.
-- Compare observed transcript behavior against declared policy expectations.
-
-## 3) Refresh sources before recommending
-
-- Check official provider documentation for current prompt guidance:
-  - Anthropic Claude docs
-  - OpenAI/Codex docs
-- Check MCP registry (`https://registry.modelcontextprotocol.io`) only when a proven capability gap exists.
-- Include retrieval date and source links.
-- If online retrieval fails, continue with local evidence and lower confidence.
-
-Use these references while composing recommendations:
-
-- `references/prompt-best-practices.md`
-- `references/instruction-file-template.md`
-- `references/failure-and-token-analysis.md`
-- `references/transcript-evidence-model.md`
-- `references/grading-rubric-af.md`
-- `references/mcp-recommendation-policy.md`
-- `references/mcp-registry-api.md`
-- `references/mcp-likely-candidates.md`
-
-## 4) Grade before prescribing
-
-Produce weighted score + letter grade using `references/grading-rubric-af.md`.
+Produce weighted score + letter grade using the grading rubric.
 
 Required grade outputs:
 
@@ -104,16 +83,16 @@ For each diagnosis include:
 - `confidence`
 - `expectedImpact`
 
-## 5) Produce deliverables
-
-### A) Prompt optimization guidance (evidence-linked)
+### B) Prompt optimization guidance (evidence-linked)
 
 - Provide only high-impact improvements tied to observed behavior.
 - Focus on scope boundaries, validation gates, retry controls, fail-closed behavior, and context compaction.
 - Include anti-patterns and direct replacements.
 - Include estimated token impact (`low|medium|high`).
+- Rank recommendations by `impact`, `effort`, and `confidence`.
+- Keep to a maximum of 5 actions.
 
-### B) Instruction file draft or patch (`CLAUDE.md` or `AGENTS.md`)
+### C) Instruction file draft or patch (`CLAUDE.md` or `AGENTS.md`)
 
 - Generate project-specific behavioral controls.
 - Include exact verification commands.
@@ -123,7 +102,7 @@ For each diagnosis include:
   - `CLAUDE.md` for Claude-focused repos
   - `AGENTS.md` for Codex/open-standard repos
 
-### C) MCP recommendations (capability-gap only)
+### D) MCP recommendations (capability-gap only)
 
 - Recommend MCP only for concrete evidence-backed gaps.
 - Recommend only servers found in live registry results.
@@ -132,11 +111,19 @@ For each diagnosis include:
 - If no gap is proven, return `Deferred: No Proven Capability Gap`.
 - Use optimized search strategy:
   - infer likely capabilities from repo + transcript evidence
-  - query likely candidates first (`references/mcp-likely-candidates.md`)
+  - query likely candidates first (shortlist in `references/mcp-policy.md`)
   - use bounded fallback discovery only when shortlist coverage is insufficient
   - avoid full-registry crawl by default
 
-## 6) Repo-only fallback (when transcripts unavailable)
+## Step 4: MCP lookup (0-3 WebFetch, conditional)
+
+Only if step 3D identified a proven capability gap:
+
+- Verify candidate servers via WebFetch against `https://registry.modelcontextprotocol.io`.
+- Budget: up to 3 WebFetch calls for shortlist verification.
+- If no capability gap was identified, skip this step entirely.
+
+## Repo-only fallback (when transcripts unavailable)
 
 If transcript discovery fails or access is blocked:
 
@@ -145,19 +132,20 @@ If transcript discovery fails or access is blocked:
 - Cap recommendation confidence at 0.55.
 - Prioritize data-gap capture guidance over hard prescriptions.
 
-## 7) Output format
+## Output format
 
 Return sections in this order:
 
 1. `Evidence Snapshot`
-2. `Gradecard (A-F)`
-3. `Failure Analysis`
-4. `Token Waste Analysis`
-5. `Prompt Improvements`
-6. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
-7. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
-8. `Validation Plan (next 3 sessions)`
-9. `Sources (with retrieval date)`
+2. `Top Actions (max 5, ranked by impact/effort/confidence)`
+3. `Gradecard (A-F)`
+4. `Failure Analysis`
+5. `Token Waste Analysis`
+6. `Prompt Improvements`
+7. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
+8. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
+9. `Validation Plan (next 3 sessions)`
+10. `Sources (with retrieval date)`
 
 Keep recommendations concrete and repo-specific.
 Prefer `no change` over weak or generic suggestions.

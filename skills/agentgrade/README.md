@@ -10,12 +10,6 @@ Open-standard workflow optimization skill using Claude and Codex transcript evid
 npx agentgrade install
 ```
 
-For Claude Code install target:
-
-```bash
-AGENT_HOME="$HOME/.claude" npx agentgrade install
-```
-
 2. Open Claude Code or Codex in your repository.
 3. Invoke `$agentgrade` in chat.
 
@@ -65,6 +59,7 @@ It uses only Node.js stdlib (no dependencies) and handles:
 The skill always includes:
 
 - `Evidence Snapshot`
+- `Top Actions (max 5)`
 - `Gradecard (A-F)`
 - `Failure Analysis`
 - `Token Waste Analysis`

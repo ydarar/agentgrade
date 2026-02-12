@@ -14,6 +14,7 @@ The grading workflow runs when you invoke the skill in chat with `$agentgrade`.
 
 When you run `$agentgrade`, it is designed to produce:
 
+- top ranked actions (max 5) to improve developer workflow
 - A-F gradecard
 - failure and token waste analysis
 - prompt/instruction improvements
@@ -47,6 +48,7 @@ npx agentgrade uninstall
 The installer copies:
 
 - `skills/agentgrade/SKILL.md`
+- `skills/agentgrade/bin/collect-evidence.mjs`
 - `skills/agentgrade/agents/openai.yaml`
 - `skills/agentgrade/references/*`
 

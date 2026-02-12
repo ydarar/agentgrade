@@ -13,6 +13,7 @@ npx agentgrade install
 
 - `agentgrade/`
   - `SKILL.md`
+  - `bin/collect-evidence.mjs`
   - `agents/openai.yaml`
   - `references/*.md`
 

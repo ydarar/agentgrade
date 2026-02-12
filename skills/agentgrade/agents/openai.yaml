@@ -1,4 +1,4 @@
 interface:
   display_name: "Agentgrade"
   short_description: "Claude and Codex transcript analysis with weighted A-F grading."
-  default_prompt: "Use $agentgrade to analyze the latest Claude and Codex transcripts for this project (default: 5 non-trivial sessions), grade performance A-F with a weighted rubric, diagnose failure/token waste, and propose only high-confidence prompt, CLAUDE.md, and capability-gap MCP improvements. Use shortlist-first MCP lookup with bounded fallback. Do not rely on .agentgrade artifacts."
+  default_prompt: "Use $agentgrade V2 workflow: run the bundled collector script (bin/collect-evidence.mjs) for evidence, load 3 consolidated reference files, then return Top Actions (max 5) ranked by impact/effort/confidence plus A-F grade, failure/token analysis, prompt and instruction-file improvements, and capability-gap MCP recommendations. Target ~5 tool calls total. Do not delegate to subagents or parse transcripts manually."
