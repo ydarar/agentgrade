@@ -27,5 +27,13 @@
     "agent",
     "developer-tools"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ydarar/agentgrade.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ydarar/agentgrade/issues"
+  },
+  "homepage": "https://github.com/ydarar/agentgrade#readme",
   "license": "MIT"
 }
