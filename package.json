@@ -1,43 +1,31 @@
 {
-  "name": "agentgrade-monorepo",
+  "name": "agentgrade",
   "version": "0.1.0",
-  "description": "Monorepo for agentgrade packages.",
+  "description": "Install and manage the Agentgrade open-standard skill pack for Claude/Codex workflows.",
   "type": "module",
-  "private": true,
-  "workspaces": [
-    "packages/*"
-  ],
-  "scripts": {
-    "build": "npm run build --workspace packages/contracts && npm run build --workspace packages/core && npm run build --workspace packages/cli",
-    "typecheck": "npm run typecheck --workspace packages/contracts && npm run typecheck --workspace packages/core && npm run typecheck --workspace packages/cli",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
-    "release:check": "npm run typecheck && npm test && npm run build && npm --prefix apps/workbench run typecheck && npm --prefix apps/workbench run build",
-    "release:version": "npm version patch --workspace packages/contracts --workspace packages/core --workspace packages/cli && npm version patch --prefix apps/workbench",
-    "release:publish": "npm run release:check && npm publish --workspace packages/contracts --access public && npm publish --workspace packages/core --access public && npm publish --workspace packages/cli --access public && npm publish --prefix apps/workbench --access public"
+  "bin": {
+    "agentgrade": "bin/agentgrade.mjs"
   },
+  "files": [
+    "bin",
+    "skills",
+    "README.md",
+    "LICENSE.md"
+  ],
   "engines": {
     "node": ">=20"
   },
-  "devDependencies": {
-    "@types/node": "^20.11.30",
-    "@vitest/coverage-v8": "^1.6.1",
-    "typescript": "^5.5.4",
-    "vitest": "^1.6.0"
+  "scripts": {
+    "check": "node ./bin/agentgrade.mjs --help"
   },
-  "license": "MIT",
   "keywords": [
-    "ai",
+    "codex",
+    "claude",
+    "skills",
+    "open-standard",
+    "agentgrade",
     "agent",
-    "analysis",
     "developer-tools"
   ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/agentgrade/agentgrade.git"
-  },
-  "bugs": {
-    "url": "https://github.com/agentgrade/agentgrade/issues"
-  },
-  "homepage": "https://github.com/agentgrade/agentgrade#readme"
+  "license": "MIT"
 }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agentgrade"
+  short_description: "Claude and Codex transcript analysis with weighted A-F grading."
+  default_prompt: "Use $agentgrade to analyze the latest Claude and Codex transcripts for this project (default: 5 non-trivial sessions), grade performance A-F with a weighted rubric, diagnose failure/token waste, and propose only high-confidence prompt, CLAUDE.md, and capability-gap MCP improvements. Use shortlist-first MCP lookup with bounded fallback. Do not rely on .agentgrade artifacts."
