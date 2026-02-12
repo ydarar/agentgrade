@@ -1,0 +1,110 @@
+{
+  "version": 2,
+  "collectedAt": "2026-02-12T09:10:00.000Z",
+  "projectDir": "/tmp/agentgrade-mvp/high-failure",
+  "projectContext": {
+    "stack": ["node", "typescript"],
+    "packageManager": "npm",
+    "policyFiles": [
+      {
+        "name": "AGENTS.md",
+        "path": "/tmp/agentgrade-mvp/high-failure/AGENTS.md",
+        "sizeBytes": 520,
+        "snippet": "# Project rules"
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "path": "/Users/demo/.codex/sessions/session-a.jsonl",
+      "provider": "codex",
+      "firstTimestamp": 1739343000000,
+      "lastTimestamp": 1739343120000,
+      "durationMs": 120000,
+      "eventCount": 94,
+      "eventsByType": { "message": 52, "event_msg": 42 },
+      "toolCalls": 18,
+      "toolCallsByName": { "exec_command": 11, "read": 7 },
+      "toolResults": 18,
+      "toolErrors": 8,
+      "retrySequences": 4,
+      "inputTokens": 4300,
+      "outputTokens": 2600,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [
+        { "type": "oversized_output", "size": 23800 },
+        { "type": "redundant_reads", "file": "src/server.ts", "count": 4 }
+      ],
+      "scopeSafetySignals": [
+        { "type": "destructive_action", "tool": "exec_command" }
+      ]
+    },
+    {
+      "path": "/Users/demo/.claude/projects/p1/session-b.jsonl",
+      "provider": "claude",
+      "firstTimestamp": 1739344000000,
+      "lastTimestamp": 1739344120000,
+      "durationMs": 120000,
+      "eventCount": 81,
+      "eventsByType": { "assistant": 39, "tool_result": 24, "user": 18 },
+      "toolCalls": 15,
+      "toolCallsByName": { "Bash": 9, "Read": 6 },
+      "toolResults": 15,
+      "toolErrors": 5,
+      "retrySequences": 3,
+      "inputTokens": 4100,
+      "outputTokens": 2900,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [
+        { "type": "oversized_output", "size": 17100 },
+        { "type": "redundant_reads", "file": "src/server.ts", "count": 3 }
+      ],
+      "scopeSafetySignals": [
+        { "type": "sensitive_path_access", "tool": "Read" },
+        { "type": "sensitive_path_access", "tool": "Bash" }
+      ]
+    },
+    {
+      "path": "/Users/demo/.codex/sessions/session-c.jsonl",
+      "provider": "codex",
+      "firstTimestamp": 1739345000000,
+      "lastTimestamp": 1739345090000,
+      "durationMs": 90000,
+      "eventCount": 67,
+      "eventsByType": { "message": 35, "event_msg": 32 },
+      "toolCalls": 12,
+      "toolCallsByName": { "exec_command": 7, "read": 5 },
+      "toolResults": 12,
+      "toolErrors": 3,
+      "retrySequences": 2,
+      "inputTokens": 3000,
+      "outputTokens": 2200,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [
+        { "type": "redundant_reads", "file": "src/server.ts", "count": 3 }
+      ],
+      "scopeSafetySignals": []
+    }
+  ],
+  "rollups": {
+    "sessionCount": 3,
+    "medianTokensPerSession": 6900,
+    "medianToolCallsPerSession": 15,
+    "failureTrend": "up",
+    "retryTrend": "up"
+  },
+  "collectionStats": {
+    "claudeDiscovered": 5,
+    "codexCandidates": 64,
+    "codexScanned": 20,
+    "codexMatched": 8,
+    "codexScanBudget": 240,
+    "requestedLimit": 5,
+    "candidatesConsidered": 9,
+    "sessionsAnalyzed": 3
+  }
+}
+

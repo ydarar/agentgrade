@@ -15,6 +15,7 @@ The grading workflow runs when you invoke the skill in chat with `$agentgrade`.
 When you run `$agentgrade`, it is designed to produce:
 
 - compact top ranked actions (max 3) to improve developer workflow
+- an action gateway to choose plan, execute, or recommendations-only
 - A-F gradecard
 - instruction improvements
 - MCP recommendations with shortlist-first lookup
@@ -57,6 +58,7 @@ The installer copies:
 
 - `skills/agentgrade/SKILL.md`
 - `skills/agentgrade/bin/collect-evidence.mjs`
+- `skills/agentgrade/bin/analyze-evidence.mjs`
 - `skills/agentgrade/agents/openai.yaml`
 - `skills/agentgrade/references/*`
 
@@ -71,3 +73,4 @@ No environment variables are required for normal install/uninstall.
 
 - `skills/README.md`: standalone `skills/` pack usage (manual copy/install distribution).
 - `skills/agentgrade/README.md`: architecture and internals for the `agentgrade` skill.
+- `CHANGELOG.md`: release notes by version.

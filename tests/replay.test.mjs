@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+import {
+  analyzeEvidence,
+  formatAnalysisMarkdown,
+} from "../skills/agentgrade/bin/analyze-evidence.mjs";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, "..");
+const replayDir = path.join(repoRoot, "skills", "agentgrade", "fixtures", "replay");
+
+const PROVIDER_SOURCE_URL =
+  "https://help.openai.com/en/articles/6654000-best-practices-for-prompt-engineering-with-the-openai-api";
+const PROVIDER_SOURCE_DATE = "2026-02-12";
+const FIXED_NOW = "2026-02-12T00:00:00.000Z";
+
+async function readJson(fileName) {
+  const content = await readFile(path.join(replayDir, fileName), "utf8");
+  return JSON.parse(content);
+}
+
+async function runFixture(fileStem) {
+  const evidence = await readJson(`${fileStem}.evidence.json`);
+  const expected = await readJson(`${fileStem}.expected.json`);
+  const analysis = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    maxActions: 3,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+  });
+
+  return { analysis, expected, evidence };
+}
+
+test("replay fixture: high-failure classification is stable", async () => {
+  const { analysis, expected } = await runFixture("high-failure");
+  assert.equal(analysis.version, 1);
+  assert.equal(analysis.analyzedAt, FIXED_NOW);
+  assert.equal(analysis.gradecard.letterGrade, expected.letterGrade);
+  assert.equal(analysis.gradecard.numericScore, expected.numericScore);
+  assert.equal(analysis.gradecard.confidence, expected.confidence);
+  assert.deepEqual(
+    analysis.diagnoses.map((item) => item.id),
+    expected.diagnosisIds,
+  );
+  assert.deepEqual(
+    analysis.topActions.map((item) => item.id),
+    expected.topActionIds,
+  );
+  assert.equal(analysis.source.providerSource?.url, PROVIDER_SOURCE_URL);
+  assert.equal(analysis.source.providerSource?.retrievedAt, PROVIDER_SOURCE_DATE);
+});
+
+test("replay fixture: healthy classification is stable", async () => {
+  const { analysis, expected } = await runFixture("healthy");
+  assert.equal(analysis.version, 1);
+  assert.equal(analysis.analyzedAt, FIXED_NOW);
+  assert.equal(analysis.gradecard.letterGrade, expected.letterGrade);
+  assert.equal(analysis.gradecard.numericScore, expected.numericScore);
+  assert.equal(analysis.gradecard.confidence, expected.confidence);
+  assert.deepEqual(
+    analysis.diagnoses.map((item) => item.id),
+    expected.diagnosisIds,
+  );
+  assert.deepEqual(
+    analysis.topActions.map((item) => item.id),
+    expected.topActionIds,
+  );
+});
+
+test("deterministic output: repeated run on same evidence is identical", async () => {
+  const evidence = await readJson("high-failure.evidence.json");
+  const first = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+  });
+  const second = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+  });
+  assert.deepEqual(second, first);
+});
+
+test("confidence lowers when provider source metadata is missing", async () => {
+  const evidence = await readJson("high-failure.evidence.json");
+  const withSource = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+  });
+  const withoutSource = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+  });
+  assert.equal(withoutSource.source.providerSource, null);
+  assert.ok(withoutSource.gradecard.confidence < withSource.gradecard.confidence);
+});
+
+test("markdown formatter emits key sections", async () => {
+  const { analysis } = await runFixture("healthy");
+  const markdown = formatAnalysisMarkdown(analysis);
+  assert.match(markdown, /^# Agentgrade Deterministic Analysis/m);
+  assert.match(markdown, /^## Executive Summary/m);
+  assert.match(markdown, /- \*\*Grade\*\*: [A-F] \([0-9.]+\/100\)/m);
+  assert.match(markdown, /^## Top Actions/m);
+  assert.match(markdown, /^## Action Gateway/m);
+  assert.match(markdown, /Choose next step: 1\) Create execution plan \(recommended\), 2\) Execute top action now, or 3\) Recommendations only\./m);
+  assert.match(markdown, /^## Gradecard/m);
+  assert.match(markdown, /^## Deterministic Diagnoses/m);
+  assert.match(markdown, /^## Validation Plan/m);
+  assert.match(markdown, /^## Sources/m);
+});
+
+test("analysis includes decision gate and execution cards for top actions", async () => {
+  const { analysis } = await runFixture("high-failure");
+  assert.ok(analysis.actionGateway);
+  assert.equal(analysis.actionGateway.choices.length, 3);
+  assert.equal(
+    analysis.actionGateway.executionCards.length,
+    analysis.topActions.length,
+  );
+  assert.deepEqual(
+    analysis.actionGateway.executionCards.map((item) => item.actionId),
+    analysis.topActions.map((item) => item.id),
+  );
+});
+
+test("no-session evidence applies coverage penalty and non-perfect score", () => {
+  const analysis = analyzeEvidence(
+    {
+      version: 2,
+      collectedAt: "2026-02-12T00:00:00.000Z",
+      projectDir: "/tmp/empty",
+      sessions: [],
+      rollups: {
+        sessionCount: 0,
+        medianTokensPerSession: 0,
+        medianToolCallsPerSession: 0,
+        failureTrend: "insufficient_data",
+        retryTrend: "insufficient_data",
+      },
+    },
+    {
+      now: FIXED_NOW,
+      providerSourceUrl: PROVIDER_SOURCE_URL,
+      providerSourceDate: PROVIDER_SOURCE_DATE,
+    },
+  );
+
+  assert.equal(analysis.source.sessionsAnalyzed, 0);
+  assert.equal(analysis.gradecard.coveragePenalty, 40);
+  assert.equal(analysis.gradecard.numericScoreRaw, 100);
+  assert.equal(analysis.gradecard.numericScore, 60);
+  assert.equal(analysis.gradecard.letterGrade, "D");
+});

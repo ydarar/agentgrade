@@ -1,0 +1,18 @@
+{
+  "letterGrade": "F",
+  "numericScore": 24.8,
+  "confidence": 0.67,
+  "diagnosisIds": [
+    "high_tool_failure_rate",
+    "retry_loop_without_state_change",
+    "risky_operations_without_clear_approval_gate",
+    "redundant_file_reads",
+    "context_bloat_or_oversized_output"
+  ],
+  "topActionIds": [
+    "add_retry_state_change_gate",
+    "add_explicit_safety_approval_checkpoints",
+    "enforce_context_output_budget"
+  ]
+}
+

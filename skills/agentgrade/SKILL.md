@@ -12,9 +12,10 @@ This skill is open-standard and provider-agnostic (Claude and Codex first).
 ## Tool efficiency (mandatory)
 
 - Run the bundled collector script (`bin/collect-evidence.mjs`) for ALL evidence collection. Do NOT parse transcripts manually.
+- Run the bundled deterministic analyzer (`bin/analyze-evidence.mjs`) to compute grade + diagnoses + top actions baseline. Do NOT hand-calculate core score fields.
 - Use Read/Glob tools for file operations. Do NOT use Bash for file reads.
 - Do NOT delegate to subagents. Execute all steps in the main context.
-- Do NOT search the web for "source refresh." References are pre-baked in `references/`.
+- For prompt best-practice guidance, fetch exactly one provider doc live per run (OpenAI for Codex/OpenAI invocations, Anthropic for Claude/Anthropic invocations). Do not use hardcoded suggestion lists.
 
 Locating the collector script: resolve `bin/collect-evidence.mjs` relative to this SKILL.md file's directory. Typical installed paths:
 - Claude: `~/.claude/skills/agentgrade/bin/collect-evidence.mjs`
@@ -46,13 +47,41 @@ Capture the JSON output. It contains:
 
 If the collector finds zero non-trivial sessions, proceed with repo-only fallback (step 3).
 
+## Step 1.5: Deterministic analysis baseline (1 Bash call)
+
+Run:
+
+```bash
+node <skill_path>/bin/analyze-evidence.mjs [collector_json_path_or_stdin]
+```
+
+Requirements:
+
+- Use deterministic output as the baseline for `Gradecard (A-F)`, diagnoses, and ranking inputs.
+- Do not override deterministic `numericScore`/`letterGrade` unless evidence integrity is broken.
+- If deterministic output conflicts with narrative interpretation, call out the conflict explicitly.
+
 ## Step 2: Load references (3 Read calls)
 
 Read these files (relative to this SKILL.md):
 
 1. `references/grading-and-analysis.md` — rubric, failure playbook, evidence model
 2. `references/mcp-policy.md` — MCP recommendation policy, registry API, candidate shortlist
-3. `references/prompt-guidance.md` — prompt best practices, instruction file template
+3. `references/prompt-guidance.md` — provider-doc mapping policy + instruction file template
+
+## Step 2.5: Fetch provider prompt source (1 WebFetch call, mandatory)
+
+Select the provider-specific URL based on invoking runtime:
+
+- Codex/OpenAI invocation: `https://help.openai.com/en/articles/6654000-best-practices-for-prompt-engineering-with-the-openai-api`
+- Claude/Anthropic invocation: `https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices`
+
+Rules:
+
+- Fetch exactly one URL per run for prompt best-practice grounding.
+- Use invoking runtime as the selector (not repo language or user preference drift).
+- Cite the URL and retrieval date in `Sources`.
+- If fetch fails, mark prompt-best-practice guidance as source-unavailable and do not substitute generic/hardcoded tips.
 
 ## Step 3: Grade and recommend (0 tool calls)
 
@@ -61,6 +90,7 @@ Using the collector output and reference material, perform all analysis inline:
 ### A) Grade
 
 Produce weighted score + letter grade using the grading rubric.
+Start from deterministic analyzer output, then add bounded interpretation only where needed.
 
 Required grade outputs:
 
@@ -87,8 +117,9 @@ For each diagnosis include:
 ### B) Prompt optimization guidance (evidence-linked)
 
 - Provide only high-impact improvements tied to observed behavior.
-- Focus on scope boundaries, validation gates, retry controls, fail-closed behavior, and context compaction.
-- Include anti-patterns and direct replacements.
+- Ground recommendations in the provider doc fetched in step 2.5 plus transcript evidence.
+- Focus on the highest-impact source-backed gaps observed in transcripts (quality, reliability, cost, or safety).
+- Include anti-patterns and direct replacements only when traceable to fetched provider guidance.
 - Include estimated token impact (`low|medium|high`).
 - Rank recommendations by `impact`, `effort`, and `confidence`.
 - Keep to a maximum of 3 actions.
@@ -116,6 +147,23 @@ For each diagnosis include:
   - use bounded fallback discovery only when shortlist coverage is insufficient
   - avoid full-registry crawl by default
 
+### E) Action gateway (mandatory, post-recommendation)
+
+- Always include an explicit user decision gate immediately after `Top Actions`.
+- Present exactly three choices:
+  1. `Create execution plan` (recommended)
+  2. `Execute top action now`
+  3. `Recommendations only`
+- Add one execution card per top action with:
+  - `firstStep` (single concrete command or first edit)
+  - `filesTouched` (expected paths)
+  - `verificationCommand` (exact command)
+  - `doneWhen` (measurable completion condition)
+  - `rollback` (how to undo safely)
+- If user picks option 1, produce a compact 3-session plan tied to validation metrics.
+- If user picks option 2, execute only the chosen action with approval checkpoints for risky steps.
+- If user picks option 3, stop after recommendations and validation guidance.
+
 ## Step 4: MCP lookup (0-3 WebFetch, conditional)
 
 Only if step 3D identified a proven capability gap:
@@ -139,17 +187,19 @@ Return sections in this order:
 
 1. `Evidence Snapshot`
 2. `Top Actions (max 3, ranked by impact/effort/confidence)`
-3. `Gradecard (A-F)`
-4. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`, compact patch only)
-5. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
-6. `Validation Plan (next 3 sessions)`
-7. `Sources (with retrieval date)`
+3. `Action Gateway` (required decision prompt + 3 choices)
+4. `Gradecard (A-F)`
+5. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`, compact patch only)
+6. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
+7. `Validation Plan (next 3 sessions)`
+8. `Sources (with retrieval date)`
 
 Compact output constraints:
 
 - Keep total output concise (target <= 350 words, excluding code fences).
 - `Evidence Snapshot`: max 5 bullets, include at least one reliability qualifier.
 - `Top Actions`: each action must include `impact`, `effort`, `confidence`, and one measurable success metric.
+- `Action Gateway`: include one direct choice question and execution cards for listed actions.
 - Do not include separate long sections for failure/token analysis unless explicitly requested.
 
 Keep recommendations concrete and repo-specific.

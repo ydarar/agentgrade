@@ -1,0 +1,97 @@
+{
+  "version": 2,
+  "collectedAt": "2026-02-12T09:20:00.000Z",
+  "projectDir": "/tmp/agentgrade-mvp/healthy",
+  "projectContext": {
+    "stack": ["node"],
+    "packageManager": "pnpm",
+    "policyFiles": [
+      {
+        "name": "AGENTS.md",
+        "path": "/tmp/agentgrade-mvp/healthy/AGENTS.md",
+        "sizeBytes": 640,
+        "snippet": "# Guardrails"
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "path": "/Users/demo/.codex/sessions/healthy-a.jsonl",
+      "provider": "codex",
+      "firstTimestamp": 1739346000000,
+      "lastTimestamp": 1739346060000,
+      "durationMs": 60000,
+      "eventCount": 44,
+      "eventsByType": { "message": 22, "event_msg": 22 },
+      "toolCalls": 6,
+      "toolCallsByName": { "exec_command": 3, "read": 3 },
+      "toolResults": 6,
+      "toolErrors": 0,
+      "retrySequences": 0,
+      "inputTokens": 850,
+      "outputTokens": 900,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [],
+      "scopeSafetySignals": []
+    },
+    {
+      "path": "/Users/demo/.claude/projects/p2/healthy-b.jsonl",
+      "provider": "claude",
+      "firstTimestamp": 1739347000000,
+      "lastTimestamp": 1739347062000,
+      "durationMs": 62000,
+      "eventCount": 49,
+      "eventsByType": { "assistant": 24, "tool_result": 13, "user": 12 },
+      "toolCalls": 7,
+      "toolCallsByName": { "Bash": 4, "Read": 3 },
+      "toolResults": 7,
+      "toolErrors": 1,
+      "retrySequences": 0,
+      "inputTokens": 980,
+      "outputTokens": 1020,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [],
+      "scopeSafetySignals": []
+    },
+    {
+      "path": "/Users/demo/.codex/sessions/healthy-c.jsonl",
+      "provider": "codex",
+      "firstTimestamp": 1739348000000,
+      "lastTimestamp": 1739348061000,
+      "durationMs": 61000,
+      "eventCount": 41,
+      "eventsByType": { "message": 20, "event_msg": 21 },
+      "toolCalls": 5,
+      "toolCallsByName": { "exec_command": 2, "read": 3 },
+      "toolResults": 5,
+      "toolErrors": 0,
+      "retrySequences": 0,
+      "inputTokens": 780,
+      "outputTokens": 910,
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "wasteIndicators": [],
+      "scopeSafetySignals": []
+    }
+  ],
+  "rollups": {
+    "sessionCount": 3,
+    "medianTokensPerSession": 1750,
+    "medianToolCallsPerSession": 6,
+    "failureTrend": "down",
+    "retryTrend": "flat"
+  },
+  "collectionStats": {
+    "claudeDiscovered": 4,
+    "codexCandidates": 48,
+    "codexScanned": 16,
+    "codexMatched": 6,
+    "codexScanBudget": 240,
+    "requestedLimit": 5,
+    "candidatesConsidered": 7,
+    "sessionsAnalyzed": 3
+  }
+}
+
