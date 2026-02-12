@@ -120,6 +120,8 @@ For each diagnosis include:
 - Ground recommendations in the provider doc fetched in step 2.5 plus transcript evidence.
 - Focus on the highest-impact source-backed gaps observed in transcripts (quality, reliability, cost, or safety).
 - Include anti-patterns and direct replacements only when traceable to fetched provider guidance.
+- Check agent instruction files (`AGENTS.md`/`CLAUDE.md`) for **sentiment-level alignment** with prompt/workflow best practices (for example: plan-first, verification-before-done, retry guardrails, scoped autonomy, minimal-impact edits).
+- Do not require exact headings/phrases; use semantic intent match (`present|partial|missing`) rather than string matching.
 - Include estimated token impact (`low|medium|high`).
 - Rank recommendations by `impact`, `effort`, and `confidence`.
 - Keep to a maximum of 3 actions.
@@ -183,24 +185,64 @@ If transcript discovery fails or access is blocked:
 
 ## Output format
 
-Return sections in this order:
+Default to a terminal-first compact layout with fixed labels:
 
-1. `Evidence Snapshot`
-2. `Top Actions (max 3, ranked by impact/effort/confidence)`
-3. `Action Gateway` (required decision prompt + 3 choices)
-4. `Gradecard (A-F)`
-5. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`, compact patch only)
-6. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
-7. `Validation Plan (next 3 sessions)`
-8. `Sources (with retrieval date)`
+```text
+AGENTGRADE REPORT (COMPACT)
 
-Compact output constraints:
+[GRADE]
+letter=<A-F>  score=<0-100>  confidence=<0.00-0.95>
 
-- Keep total output concise (target <= 350 words, excluding code fences).
-- `Evidence Snapshot`: max 5 bullets, include at least one reliability qualifier.
-- `Top Actions`: each action must include `impact`, `effort`, `confidence`, and one measurable success metric.
-- `Action Gateway`: include one direct choice question and execution cards for listed actions.
-- Do not include separate long sections for failure/token analysis unless explicitly requested.
+[KEY DRIVERS]
+1) ...
+2) ...
+3) ...
 
-Keep recommendations concrete and repo-specific.
-Prefer `no change` over weak or generic suggestions.
+[EVIDENCE WINDOW]
+sessions=<n> (<date range>, <provider>)
+...
+
+[TOP ACTIONS]
+1) <action>
+   impact=<low|medium|high> effort=<low|medium|high> confidence=<0.00-0.95>
+   success_metric=<measurable metric>
+...
+
+[ACTION GATEWAY]
+Choose one:
+1. Create execution plan (recommended)
+2. Execute top action now
+3. Recommendations only
+
+[EXECUTION CARDS]
+Action 1
+first_step=...
+files=...
+verify=...
+done_when=...
+rollback=...
+
+[MCP]
+<recommendations or Deferred: No proven capability gap.>
+
+[VALIDATION TARGETS: NEXT 3 SESSIONS]
+...
+
+[SOURCES]
+...
+```
+
+Formatting constraints:
+
+- Use uppercase bracketed section labels exactly once per section (for terminal scanning).
+- Prefer key-value lines (`field=value`) over prose paragraphs.
+- Keep output concise (target <= 220 words outside execution cards/code patches).
+- `Top Actions`: max 3 actions, each with `impact`, `effort`, `confidence`, `success_metric`.
+- `Action Gateway`: always include exactly 3 numbered choices.
+- Do not emit long-form analysis unless user explicitly requests detailed output.
+
+Content constraints:
+
+- Preserve required section order from the template above.
+- Keep recommendations concrete and repo-specific.
+- Prefer `no change` over weak/generic suggestions.

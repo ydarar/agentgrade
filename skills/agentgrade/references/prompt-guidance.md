@@ -18,6 +18,27 @@ For prompt best-practice recommendations, always fetch the provider doc live and
    - fetched provider guidance, and
    - transcript/repo evidence.
 
+## Agent-instruction sentiment alignment (soft check)
+
+When reviewing `AGENTS.md`/`CLAUDE.md`, assess whether the **overall intent** of strong workflow orchestration is present, without exact-text matching.
+
+Evaluate sentiment coverage as:
+- `present`: intent is clearly encoded
+- `partial`: intent appears but is incomplete/weakly enforceable
+- `missing`: intent is not represented
+
+Common intent signals to check:
+- plan-first for non-trivial tasks and re-plan on failure
+- verification before declaring done
+- controlled autonomy for bug fixing and execution
+- retry discipline and budget guardrails
+- minimal-impact, root-cause-oriented changes
+
+Rules:
+- Do not fail the check because wording differs from examples.
+- Prefer semantic interpretation over regex/string checks.
+- Recommend edits only where confidence >= 0.6 and evidence is specific.
+
 ## Failure mode
 
 - If the mapped URL cannot be fetched, report `prompt-guidance source unavailable`.
