@@ -1,4 +1,4 @@
 interface:
   display_name: "Agentgrade"
   short_description: "Claude and Codex transcript analysis with weighted A-F grading."
-  default_prompt: "Use $agentgrade V2 workflow: run the bundled collector script (bin/collect-evidence.mjs) for evidence, load 3 consolidated reference files, then return Top Actions (max 5) ranked by impact/effort/confidence plus A-F grade, failure/token analysis, prompt and instruction-file improvements, and capability-gap MCP recommendations. Target ~5 tool calls total. Do not delegate to subagents or parse transcripts manually."
+  default_prompt: "Use $agentgrade V2 workflow: run the bundled collector script (bin/collect-evidence.mjs) for evidence, load 3 consolidated reference files, and return compact output only: Evidence Snapshot, Top Actions (max 3) ranked by impact/effort/confidence, Gradecard (A-F), compact instruction-file patch, MCP recommendation/defer, and validation plan. Do not emit long-form failure/token narrative unless requested. Target ~5 tool calls total. Do not delegate to subagents or parse transcripts manually."

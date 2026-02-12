@@ -59,15 +59,14 @@ It uses only Node.js stdlib (no dependencies) and handles:
 The skill always includes:
 
 - `Evidence Snapshot`
-- `Top Actions (max 5)`
+- `Top Actions (max 3)`
 - `Gradecard (A-F)`
-- `Failure Analysis`
-- `Token Waste Analysis`
-- `Prompt Improvements`
 - `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
 - `MCP Recommendations` (or deferred)
 - `Validation Plan`
 - `Sources`
+
+Default mode is compact-first (no long-form narrative sections unless explicitly requested).
 
 ## Files
 

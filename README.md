@@ -14,10 +14,9 @@ The grading workflow runs when you invoke the skill in chat with `$agentgrade`.
 
 When you run `$agentgrade`, it is designed to produce:
 
-- top ranked actions (max 5) to improve developer workflow
+- compact top ranked actions (max 3) to improve developer workflow
 - A-F gradecard
-- failure and token waste analysis
-- prompt/instruction improvements
+- instruction improvements
 - MCP recommendations with shortlist-first lookup
 
 ## Quick start

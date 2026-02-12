@@ -28,6 +28,7 @@ Locating the collector script: resolve `bin/collect-evidence.mjs` relative to th
 - Only emit interventions with confidence >= 0.6 and specific evidence.
 - If transcripts are unavailable, use repo-only fallback and cap confidence at 0.55.
 - Use shortlist-first MCP discovery. Do not crawl the full MCP registry unless the user explicitly requests exhaustive search.
+- Output must be compact-first by default. Do not emit long-form analysis unless the user explicitly asks for detailed output.
 
 ## Step 1: Collect evidence (1 Bash call)
 
@@ -90,7 +91,7 @@ For each diagnosis include:
 - Include anti-patterns and direct replacements.
 - Include estimated token impact (`low|medium|high`).
 - Rank recommendations by `impact`, `effort`, and `confidence`.
-- Keep to a maximum of 5 actions.
+- Keep to a maximum of 3 actions.
 
 ### C) Instruction file draft or patch (`CLAUDE.md` or `AGENTS.md`)
 
@@ -137,15 +138,19 @@ If transcript discovery fails or access is blocked:
 Return sections in this order:
 
 1. `Evidence Snapshot`
-2. `Top Actions (max 5, ranked by impact/effort/confidence)`
+2. `Top Actions (max 3, ranked by impact/effort/confidence)`
 3. `Gradecard (A-F)`
-4. `Failure Analysis`
-5. `Token Waste Analysis`
-6. `Prompt Improvements`
-7. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
-8. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
-9. `Validation Plan (next 3 sessions)`
-10. `Sources (with retrieval date)`
+4. `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`, compact patch only)
+5. `MCP Recommendations` (or `Deferred: No Proven Capability Gap`)
+6. `Validation Plan (next 3 sessions)`
+7. `Sources (with retrieval date)`
+
+Compact output constraints:
+
+- Keep total output concise (target <= 350 words, excluding code fences).
+- `Evidence Snapshot`: max 5 bullets, include at least one reliability qualifier.
+- `Top Actions`: each action must include `impact`, `effort`, `confidence`, and one measurable success metric.
+- Do not include separate long sections for failure/token analysis unless explicitly requested.
 
 Keep recommendations concrete and repo-specific.
 Prefer `no change` over weak or generic suggestions.
