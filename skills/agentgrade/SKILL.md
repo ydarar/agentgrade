@@ -12,7 +12,7 @@ This skill is open-standard and provider-agnostic (Claude and Codex first).
 ## Tool efficiency (mandatory)
 
 - Run the bundled collector script (`bin/collect-evidence.mjs`) for ALL evidence collection. Do NOT parse transcripts manually.
-- Run the bundled deterministic analyzer (`bin/analyze-evidence.mjs`) to compute grade + diagnoses + top actions baseline. Do NOT hand-calculate core score fields.
+- Run the bundled hybrid analyzer (`bin/analyze-evidence.mjs`) to compute deterministic + semantic lane grade baseline, diagnoses, and top actions. Do NOT hand-calculate core score fields.
 - Use Read/Glob tools for file operations. Do NOT use Bash for file reads.
 - Do NOT delegate to subagents. Execute all steps in the main context.
 - For prompt best-practice guidance, fetch exactly one provider doc live per run (OpenAI for Codex/OpenAI invocations, Anthropic for Claude/Anthropic invocations). Do not use hardcoded suggestion lists.
@@ -47,7 +47,7 @@ Capture the JSON output. It contains:
 
 If the collector finds zero non-trivial sessions, proceed with repo-only fallback (step 3).
 
-## Step 1.5: Deterministic analysis baseline (1 Bash call)
+## Step 1.5: Hybrid analysis baseline (1 Bash call)
 
 Run:
 
@@ -55,11 +55,28 @@ Run:
 node <skill_path>/bin/analyze-evidence.mjs [collector_json_path_or_stdin]
 ```
 
+Optional (embedded semantic lane supplied by the active runtime agent):
+
+```bash
+node <skill_path>/bin/analyze-evidence.mjs \
+  --semantic-provider=embedded \
+  --semantic-json-path=/tmp/agentgrade-semantic.json \
+  [collector_json_path_or_stdin]
+```
+
+Embedded automation:
+- If `--semantic-json-path` is omitted, analyzer auto-loads semantic payload from:
+  1. `AGENTGRADE_SEMANTIC_JSON_PATH` (if set)
+  2. `/tmp/agentgrade-semantic.json` (if present)
+- If neither is available, analyzer continues automatically with embedded heuristic fallback.
+- For safe default-path auto-discovery, include `projectDir` (and preferably `collectedAt`) in semantic payload so stale payloads are ignored.
+
 Requirements:
 
-- Use deterministic output as the baseline for `Gradecard (A-F)`, diagnoses, and ranking inputs.
-- Do not override deterministic `numericScore`/`letterGrade` unless evidence integrity is broken.
-- If deterministic output conflicts with narrative interpretation, call out the conflict explicitly.
+- Use deterministic output as the baseline lane and allow semantic lane fusion through confidence-gated weighting.
+- Semantic judge should be the same runtime agent executing the workflow (Codex/Claude), not an external model setup.
+- Do not override deterministic baseline fields when semantic evidence is missing; use embedded fallback with explicit risk flags.
+- In Codex/Claude runtime, generate embedded semantic output automatically during the skill run (no user action), include `projectDir` and `collectedAt`, and write it to `AGENTGRADE_SEMANTIC_JSON_PATH` or `/tmp/agentgrade-semantic.json`.
 
 ## Step 2: Load references (3 Read calls)
 
@@ -68,6 +85,10 @@ Read these files (relative to this SKILL.md):
 1. `references/grading-and-analysis.md` — rubric, failure playbook, evidence model
 2. `references/mcp-policy.md` — MCP recommendation policy, registry API, candidate shortlist
 3. `references/prompt-guidance.md` — provider-doc mapping policy + instruction file template
+
+Optional when tuning hybrid behavior:
+- `references/semantic-rubric.md` — semantic lane scoring rubric for embedded runtime judging
+- `references/fusion-policy.md` — confidence-gated fusion rules and explainability contract
 
 ## Step 2.5: Fetch provider prompt source (1 WebFetch call, mandatory)
 
@@ -90,7 +111,7 @@ Using the collector output and reference material, perform all analysis inline:
 ### A) Grade
 
 Produce weighted score + letter grade using the grading rubric.
-Start from deterministic analyzer output, then add bounded interpretation only where needed.
+Start from deterministic analyzer output, then apply confidence-gated semantic fusion where available.
 
 Required grade outputs:
 
@@ -99,6 +120,10 @@ Required grade outputs:
 - `confidence`
 - `categoryBreakdown`
 - `keyDrivers`
+- `deterministicScore`
+- `semanticScore`
+- `fusedScore`
+- `deltaFromDeterministic`
 
 Only include interventions when:
 

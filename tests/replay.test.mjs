@@ -39,7 +39,7 @@ async function runFixture(fileStem) {
 
 test("replay fixture: high-failure classification is stable", async () => {
   const { analysis, expected } = await runFixture("high-failure");
-  assert.equal(analysis.version, 1);
+  assert.equal(analysis.version, 2);
   assert.equal(analysis.analyzedAt, FIXED_NOW);
   assert.equal(analysis.gradecard.letterGrade, expected.letterGrade);
   assert.equal(analysis.gradecard.numericScore, expected.numericScore);
@@ -58,7 +58,7 @@ test("replay fixture: high-failure classification is stable", async () => {
 
 test("replay fixture: healthy classification is stable", async () => {
   const { analysis, expected } = await runFixture("healthy");
-  assert.equal(analysis.version, 1);
+  assert.equal(analysis.version, 2);
   assert.equal(analysis.analyzedAt, FIXED_NOW);
   assert.equal(analysis.gradecard.letterGrade, expected.letterGrade);
   assert.equal(analysis.gradecard.numericScore, expected.numericScore);
@@ -105,13 +105,14 @@ test("confidence lowers when provider source metadata is missing", async () => {
 test("markdown formatter emits key sections", async () => {
   const { analysis } = await runFixture("healthy");
   const markdown = formatAnalysisMarkdown(analysis);
-  assert.match(markdown, /^# Agentgrade Deterministic Analysis/m);
+  assert.match(markdown, /^# Agentgrade Hybrid Analysis/m);
   assert.match(markdown, /^## Executive Summary/m);
   assert.match(markdown, /- \*\*Grade\*\*: [A-F] \([0-9.]+\/100\)/m);
   assert.match(markdown, /^## Top Actions/m);
   assert.match(markdown, /^## Action Gateway/m);
   assert.match(markdown, /Choose next step: 1\) Create execution plan \(recommended\), 2\) Execute top action now, or 3\) Recommendations only\./m);
   assert.match(markdown, /^## Gradecard/m);
+  assert.match(markdown, /^## Semantic Breakdown/m);
   assert.match(markdown, /^## Deterministic Diagnoses/m);
   assert.match(markdown, /^## Validation Plan/m);
   assert.match(markdown, /^## Sources/m);
@@ -129,6 +130,74 @@ test("analysis includes decision gate and execution cards for top actions", asyn
     analysis.actionGateway.executionCards.map((item) => item.actionId),
     analysis.topActions.map((item) => item.id),
   );
+});
+
+test("embedded semantic judge output is accepted and increases semantic weight", async () => {
+  const evidence = await readJson("high-failure.evidence.json");
+  const analysis = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    providerSourceUrl: PROVIDER_SOURCE_URL,
+    providerSourceDate: PROVIDER_SOURCE_DATE,
+    semanticProvider: "embedded",
+    semanticJudgeOutput: {
+      status: "ok",
+      mode: "embedded",
+      provider: "runtime_agent",
+      model: "runtime",
+      overallScore: 55,
+      confidence: 0.82,
+      dimensions: {
+        promptWorkflowQuality: {
+          score: 40,
+          confidence: 0.8,
+          citations: [{ sourceType: "session", ref: "s1", signal: "retry=high" }],
+          rationale: "runtime analysis",
+        },
+        environmentFit: {
+          score: 60,
+          confidence: 0.82,
+          citations: [{ sourceType: "policy", ref: "p1", signal: "partial" }],
+          rationale: "runtime analysis",
+        },
+        instructionQuality: {
+          score: 58,
+          confidence: 0.81,
+          citations: [{ sourceType: "policy", ref: "p1", signal: "partial" }],
+          rationale: "runtime analysis",
+        },
+        decisionQuality: {
+          score: 62,
+          confidence: 0.83,
+          citations: [{ sourceType: "session", ref: "s1", signal: "errors observed" }],
+          rationale: "runtime analysis",
+        },
+      },
+      keyFindings: ["runtime semantic judge attached"],
+      riskFlags: [],
+    },
+  });
+
+  assert.equal(analysis.semanticBreakdown.mode, "embedded");
+  assert.equal(analysis.gradecard.semanticWeightApplied, 0.4);
+  assert.ok(analysis.gradecard.numericScore > analysis.gradecard.deterministicScore);
+});
+
+test("invalid embedded semantic output falls back safely", async () => {
+  const evidence = await readJson("high-failure.evidence.json");
+  const analysis = analyzeEvidence(evidence, {
+    now: FIXED_NOW,
+    semanticProvider: "embedded",
+    semanticJudgeOutput: {
+      overallScore: 70,
+      confidence: 0.8,
+      dimensions: {},
+      keyFindings: [],
+      riskFlags: [],
+    },
+  });
+
+  assert.match(analysis.semanticBreakdown.mode, /embedded|heuristic/);
+  assert.ok(analysis.semanticBreakdown.riskFlags.some((flag) => flag.includes("invalid_embedded_semantic_output")));
 });
 
 test("no-session evidence applies coverage penalty and non-perfect score", () => {
@@ -156,6 +225,6 @@ test("no-session evidence applies coverage penalty and non-perfect score", () =>
   assert.equal(analysis.source.sessionsAnalyzed, 0);
   assert.equal(analysis.gradecard.coveragePenalty, 40);
   assert.equal(analysis.gradecard.numericScoreRaw, 100);
-  assert.equal(analysis.gradecard.numericScore, 60);
+  assert.equal(analysis.gradecard.numericScore, 60.7);
   assert.equal(analysis.gradecard.letterGrade, "D");
 });

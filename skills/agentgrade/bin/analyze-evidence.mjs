@@ -15,12 +15,16 @@
  *   --max-actions=N     Maximum top actions to return (default: 3)
  *   --provider-source-url=URL
  *   --provider-source-date=ISO_DATE
+ *   --semantic-provider=embedded|heuristic
+ *   --semantic-json-path=PATH
+ *   --semantic-confidence-threshold=0.55
  *   --help              Show usage
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runSemanticJudge } from "./semantic-judge.mjs";
 
 const SCORE_WEIGHTS = {
   reliability: 0.35,
@@ -32,6 +36,21 @@ const SCORE_WEIGHTS = {
 const IMPACT_RANK = { high: 3, medium: 2, low: 1 };
 const EFFORT_RANK = { low: 1, medium: 2, high: 3 };
 const SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1 };
+const SOURCE_PRIORITY = {
+  evidence_backed: 2,
+  proactive_default: 1,
+};
+
+const LANE_WEIGHTS = {
+  deterministic: 0.6,
+  semantic: 0.4,
+};
+
+const SEMANTIC_CONFIDENCE_CONFIG = {
+  threshold: 0.55,
+  fullWeightThreshold: 0.7,
+  lowConfidenceFloor: 0.1,
+};
 
 function parseArgs(argv) {
   let format = "json";
@@ -40,6 +59,9 @@ function parseArgs(argv) {
   let showHelp = false;
   let providerSourceUrl = null;
   let providerSourceDate = null;
+  let semanticProvider = "embedded";
+  let semanticJsonPath = null;
+  let semanticConfidenceThreshold = SEMANTIC_CONFIDENCE_CONFIG.threshold;
 
   for (const arg of argv.slice(2)) {
     if (arg === "--help" || arg === "-h") {
@@ -66,6 +88,23 @@ function parseArgs(argv) {
         arg.slice("--provider-source-date=".length).trim() || null;
       continue;
     }
+    if (arg.startsWith("--semantic-provider=")) {
+      semanticProvider = arg.slice("--semantic-provider=".length).trim() || "embedded";
+      continue;
+    }
+    if (arg.startsWith("--semantic-json-path=")) {
+      semanticJsonPath = arg.slice("--semantic-json-path=".length).trim() || null;
+      continue;
+    }
+    if (arg.startsWith("--semantic-confidence-threshold=")) {
+      const parsed = Number.parseFloat(
+        arg.slice("--semantic-confidence-threshold=".length),
+      );
+      if (Number.isFinite(parsed)) {
+        semanticConfidenceThreshold = clamp(parsed, 0.3, 0.9);
+      }
+      continue;
+    }
     if (!arg.startsWith("-")) {
       inputPath = arg;
     }
@@ -78,6 +117,9 @@ function parseArgs(argv) {
     showHelp,
     providerSourceUrl,
     providerSourceDate,
+    semanticProvider,
+    semanticJsonPath,
+    semanticConfidenceThreshold,
   };
 }
 
@@ -89,6 +131,9 @@ Options:
   --max-actions=N          Maximum top actions to return (default: 3)
   --provider-source-url=URL
   --provider-source-date=ISO_DATE
+  --semantic-provider=embedded|heuristic
+  --semantic-json-path=PATH
+  --semantic-confidence-threshold=0.55
   --help                   Show this help`);
 }
 
@@ -507,7 +552,7 @@ function deriveDiagnoses(metrics) {
   return diagnoses;
 }
 
-function deriveActions(diagnoses, maxActions) {
+function deriveEvidenceActions(diagnoses) {
   const diagnosisIds = new Set(diagnoses.map((d) => d.id));
   const diagnosisById = new Map(diagnoses.map((d) => [d.id, d]));
 
@@ -572,25 +617,87 @@ function deriveActions(diagnoses, maxActions) {
     selected.push({
       id: action.id,
       title: action.title,
+      sourceType: "evidence_backed",
       impact: action.impact,
       effort: action.effort,
       confidence: round2(clamp(maxConfidence, 0.55, 0.92)),
       tokenImpact: action.tokenImpact,
       successMetric: action.successMetric,
       supportingDiagnoses: matched,
+      supportingSemanticDimensions: [],
     });
   }
 
-  selected.sort((a, b) => {
+  return selected;
+}
+
+function deriveProactiveDefaults(evidence, semanticOutput) {
+  const defaults = [];
+  const stacks = new Set(safeArray(evidence?.projectContext?.stack));
+  const hasPolicyFiles = safeArray(evidence?.projectContext?.policyFiles).length > 0;
+  const semanticConfidence = safeNumber(semanticOutput?.confidence);
+  const environmentScore = safeNumber(semanticOutput?.dimensions?.environmentFit?.score);
+
+  // Project-fit baseline: docs lookup improves quality without hard dependency.
+  if (stacks.size > 0) {
+    defaults.push({
+      id: "proactive_enable_docs_lookup",
+      title: "Enable docs-aware MCP lookup aligned to project stack",
+      sourceType: "proactive_default",
+      impact: environmentScore < 70 ? "high" : "medium",
+      effort: "low",
+      confidence: round2(clamp(0.56 + semanticConfidence * 0.2, 0.56, 0.78)),
+      tokenImpact: "medium",
+      successMetric:
+        "Documentation queries resolve with fewer broad searches across next 3 sessions",
+      supportingDiagnoses: [],
+      supportingSemanticDimensions: ["environmentFit", "promptWorkflowQuality"],
+    });
+  }
+
+  // Policy baseline: ensure instruction file is project-environment specific.
+  if (hasPolicyFiles) {
+    defaults.push({
+      id: "proactive_harden_instruction_environment_contract",
+      title: "Harden instruction file with project-specific environment contract",
+      sourceType: "proactive_default",
+      impact: "medium",
+      effort: "low",
+      confidence: round2(clamp(0.58 + semanticConfidence * 0.18, 0.58, 0.8)),
+      tokenImpact: "low",
+      successMetric:
+        "Instruction file explicitly defines environment tooling, verification commands, and guardrails",
+      supportingDiagnoses: [],
+      supportingSemanticDimensions: ["instructionQuality", "decisionQuality"],
+    });
+  }
+
+  return defaults;
+}
+
+function rankActions(actions) {
+  const sorted = [...actions];
+  sorted.sort((a, b) => {
     const impactDelta = (IMPACT_RANK[b.impact] || 0) - (IMPACT_RANK[a.impact] || 0);
     if (impactDelta !== 0) return impactDelta;
+
+    const sourceDelta = (SOURCE_PRIORITY[b.sourceType] || 0) -
+      (SOURCE_PRIORITY[a.sourceType] || 0);
+    if (sourceDelta !== 0) return sourceDelta;
+
     const effortDelta = (EFFORT_RANK[a.effort] || 9) - (EFFORT_RANK[b.effort] || 9);
     if (effortDelta !== 0) return effortDelta;
     if (b.confidence !== a.confidence) return b.confidence - a.confidence;
     return a.id.localeCompare(b.id);
   });
+  return sorted;
+}
 
-  return selected.slice(0, Math.max(1, maxActions));
+function deriveActions(diagnoses, evidence, semanticOutput, maxActions) {
+  const evidenceBacked = deriveEvidenceActions(diagnoses);
+  const proactiveDefaults = deriveProactiveDefaults(evidence, semanticOutput);
+  const ranked = rankActions([...evidenceBacked, ...proactiveDefaults]);
+  return ranked.slice(0, Math.max(1, maxActions));
 }
 
 function executionTemplateForAction(actionId, actionTitle) {
@@ -774,6 +881,44 @@ function deriveValidationPlan(metrics) {
   ];
 }
 
+function computeAppliedSemanticWeight(
+  semanticConfidence,
+  threshold = SEMANTIC_CONFIDENCE_CONFIG.threshold,
+) {
+  const confidence = clamp(safeNumber(semanticConfidence), 0, 1);
+  if (confidence >= SEMANTIC_CONFIDENCE_CONFIG.fullWeightThreshold) {
+    return round2(LANE_WEIGHTS.semantic);
+  }
+  if (confidence < threshold) {
+    return round2(SEMANTIC_CONFIDENCE_CONFIG.lowConfidenceFloor);
+  }
+  const span = SEMANTIC_CONFIDENCE_CONFIG.fullWeightThreshold - threshold;
+  const progress = span > 0 ? (confidence - threshold) / span : 1;
+  return round2(
+    SEMANTIC_CONFIDENCE_CONFIG.lowConfidenceFloor +
+      progress * (LANE_WEIGHTS.semantic - SEMANTIC_CONFIDENCE_CONFIG.lowConfidenceFloor),
+  );
+}
+
+function deriveHybridKeyDrivers({
+  deterministicDrivers,
+  semanticOutput,
+  deltaFromDeterministic,
+  appliedSemanticWeight,
+}) {
+  const drivers = [...safeArray(deterministicDrivers)];
+  if (Math.abs(deltaFromDeterministic) >= 1) {
+    const direction = deltaFromDeterministic > 0 ? "up" : "down";
+    drivers.push(
+      `semantic lane moved grade ${direction} by ${Math.abs(round1(deltaFromDeterministic))} points (weight=${appliedSemanticWeight})`,
+    );
+  }
+  for (const finding of safeArray(semanticOutput?.keyFindings).slice(0, 2)) {
+    drivers.push(`semantic: ${String(finding)}`);
+  }
+  return [...new Set(drivers)].slice(0, 5);
+}
+
 export function analyzeEvidence(evidence, options = {}) {
   const maxActions = Math.max(1, options.maxActions || 3);
   const now = toIsoDate(options.now, new Date().toISOString());
@@ -785,6 +930,16 @@ export function analyzeEvidence(evidence, options = {}) {
     typeof options.providerSourceDate === "string" && options.providerSourceDate.trim()
       ? options.providerSourceDate.trim()
       : null;
+  const semanticProvider =
+    typeof options.semanticProvider === "string" && options.semanticProvider.trim()
+      ? options.semanticProvider.trim()
+      : "embedded";
+  const semanticConfidenceThreshold = clamp(
+    safeNumber(options.semanticConfidenceThreshold) ||
+      SEMANTIC_CONFIDENCE_CONFIG.threshold,
+    0.3,
+    0.9,
+  );
 
   const metrics = deriveMetrics(evidence || {});
   const categoryScores = {
@@ -801,17 +956,63 @@ export function analyzeEvidence(evidence, options = {}) {
       categoryScores.scopeControl * SCORE_WEIGHTS.scopeControl,
   );
   const coveragePenalty = coveragePenaltyForSessionCount(metrics.sessionCount);
-  const numericScore = round1(clamp(numericScoreRaw - coveragePenalty, 0, 100));
-  const letterGrade = scoreToLetter(numericScore);
+  const deterministicScore = round1(clamp(numericScoreRaw - coveragePenalty, 0, 100));
+  const deterministicLetterGrade = scoreToLetter(deterministicScore);
   const diagnoses = deriveDiagnoses(metrics);
-  const topActions = deriveActions(diagnoses, maxActions);
-  const actionGateway = deriveActionGateway(topActions);
-  const confidence = round2(
+  const deterministicConfidence = round2(
     deriveConfidence(metrics, Boolean(providerSourceUrl)),
   );
 
+  const semanticOutput = runSemanticJudge(evidence || {}, {
+    semanticProvider,
+    semanticJudgeOutput: options.semanticJudgeOutput,
+    deterministicMetrics: {
+      errorRate: metrics.errorRate,
+      retryPerSession: metrics.retryPerSession,
+      wastePerSession: metrics.wastePerSession,
+      failureTrend: metrics.failureTrend,
+      retryTrend: metrics.retryTrend,
+    },
+    providerSourceUrl,
+  });
+
+  const semanticScore = round1(clamp(safeNumber(semanticOutput.overallScore), 0, 100));
+  const semanticConfidence = round2(clamp(safeNumber(semanticOutput.confidence), 0.45, 0.95));
+  const semanticWeightApplied = computeAppliedSemanticWeight(
+    semanticConfidence,
+    semanticConfidenceThreshold,
+  );
+  const deterministicWeightApplied = round2(clamp(1 - semanticWeightApplied, 0.4, 0.9));
+  const fusedScore = round1(clamp(
+    deterministicScore * deterministicWeightApplied +
+      semanticScore * semanticWeightApplied,
+    0,
+    100,
+  ));
+  const deltaFromDeterministic = round1(fusedScore - deterministicScore);
+  const letterGrade = scoreToLetter(fusedScore);
+  const confidence = round2(clamp(
+    deterministicConfidence * deterministicWeightApplied +
+      semanticConfidence * semanticWeightApplied,
+    0.35,
+    0.95,
+  ));
+
+  const topActions = deriveActions(diagnoses, evidence || {}, semanticOutput, maxActions);
+  const actionGateway = deriveActionGateway(topActions);
+  const deterministicDrivers = deriveKeyDrivers(categoryScores, diagnoses, {
+    sessionCount: metrics.sessionCount,
+    coveragePenalty,
+  });
+  const keyDrivers = deriveHybridKeyDrivers({
+    deterministicDrivers,
+    semanticOutput,
+    deltaFromDeterministic,
+    appliedSemanticWeight: semanticWeightApplied,
+  });
+
   return {
-    version: 1,
+    version: 2,
     analyzedAt: now,
     source: {
       collectedAt: evidence?.collectedAt || null,
@@ -826,10 +1027,18 @@ export function analyzeEvidence(evidence, options = {}) {
     },
     gradecard: {
       letterGrade,
-      numericScore,
+      numericScore: fusedScore,
       numericScoreRaw,
       coveragePenalty,
       confidence,
+      deterministicScore,
+      deterministicLetterGrade,
+      semanticScore,
+      semanticConfidence,
+      deterministicWeightApplied,
+      semanticWeightApplied,
+      fusedScore,
+      deltaFromDeterministic,
       categoryBreakdown: {
         reliability: {
           score: categoryScores.reliability,
@@ -848,10 +1057,16 @@ export function analyzeEvidence(evidence, options = {}) {
           weight: SCORE_WEIGHTS.scopeControl,
         },
       },
-      keyDrivers: deriveKeyDrivers(categoryScores, diagnoses, {
-        sessionCount: metrics.sessionCount,
-        coveragePenalty,
-      }),
+      keyDrivers,
+    },
+    semanticBreakdown: {
+      mode: semanticOutput.mode,
+      provider: semanticOutput.provider,
+      model: semanticOutput.model,
+      status: semanticOutput.status,
+      dimensions: semanticOutput.dimensions,
+      keyFindings: semanticOutput.keyFindings,
+      riskFlags: semanticOutput.riskFlags,
     },
     metrics: {
       sessionCount: metrics.sessionCount,
@@ -878,12 +1093,18 @@ export function analyzeEvidence(evidence, options = {}) {
 
 export function formatAnalysisMarkdown(analysis) {
   const lines = [];
-  lines.push("# Agentgrade Deterministic Analysis\n");
+  lines.push("# Agentgrade Hybrid Analysis\n");
   lines.push("## Executive Summary\n");
   lines.push(
     `- **Grade**: ${analysis.gradecard.letterGrade} (${analysis.gradecard.numericScore}/100)`,
   );
   lines.push(`- **Confidence**: ${analysis.gradecard.confidence}`);
+  lines.push(
+    `- **Lane scores**: deterministic=${analysis.gradecard.deterministicScore}, semantic=${analysis.gradecard.semanticScore}, fused=${analysis.gradecard.fusedScore}`,
+  );
+  lines.push(
+    `- **Lane weights applied**: deterministic=${analysis.gradecard.deterministicWeightApplied}, semantic=${analysis.gradecard.semanticWeightApplied}`,
+  );
   lines.push(`- **Sessions analyzed**: ${analysis.source.sessionsAnalyzed}`);
   lines.push(`- **Project**: ${analysis.source.projectDir || "unknown"}`);
   if (analysis.topActions.length) {
@@ -899,12 +1120,19 @@ export function formatAnalysisMarkdown(analysis) {
   } else {
     for (const action of analysis.topActions) {
       lines.push(
-        `- **${action.title}** (impact=${action.impact}, effort=${action.effort}, confidence=${action.confidence}, tokenImpact=${action.tokenImpact})`,
+        `- **${action.title}** (source=${action.sourceType || "unknown"}, impact=${action.impact}, effort=${action.effort}, confidence=${action.confidence}, tokenImpact=${action.tokenImpact})`,
       );
       lines.push(`  - Success metric: ${action.successMetric}`);
-      lines.push(
-        `  - Evidence linkage: ${action.supportingDiagnoses.join(", ")}`,
-      );
+      if (safeArray(action.supportingDiagnoses).length > 0) {
+        lines.push(
+          `  - Evidence linkage: ${action.supportingDiagnoses.join(", ")}`,
+        );
+      }
+      if (safeArray(action.supportingSemanticDimensions).length > 0) {
+        lines.push(
+          `  - Semantic linkage: ${action.supportingSemanticDimensions.join(", ")}`,
+        );
+      }
     }
   }
   lines.push("");
@@ -937,6 +1165,13 @@ export function formatAnalysisMarkdown(analysis) {
   lines.push("## Gradecard\n");
   lines.push(`- **Letter grade**: ${analysis.gradecard.letterGrade}`);
   lines.push(`- **Numeric score**: ${analysis.gradecard.numericScore}`);
+  lines.push(
+    `- **Deterministic baseline**: ${analysis.gradecard.deterministicLetterGrade} (${analysis.gradecard.deterministicScore})`,
+  );
+  lines.push(`- **Semantic score**: ${analysis.gradecard.semanticScore}`);
+  lines.push(
+    `- **Delta from deterministic**: ${analysis.gradecard.deltaFromDeterministic}`,
+  );
   if (analysis.gradecard.coveragePenalty > 0) {
     lines.push(
       `- **Coverage penalty**: -${analysis.gradecard.coveragePenalty} (raw score ${analysis.gradecard.numericScoreRaw})`,
@@ -952,6 +1187,37 @@ export function formatAnalysisMarkdown(analysis) {
   lines.push("- **Key drivers**:");
   for (const driver of analysis.gradecard.keyDrivers) {
     lines.push(`  - ${driver}`);
+  }
+  lines.push("");
+
+  lines.push("## Semantic Breakdown\n");
+  lines.push(`- **Mode**: ${analysis.semanticBreakdown.mode}`);
+  lines.push(`- **Status**: ${analysis.semanticBreakdown.status}`);
+  lines.push(`- **Provider**: ${analysis.semanticBreakdown.provider}`);
+  lines.push(`- **Model**: ${analysis.semanticBreakdown.model}`);
+  lines.push("- **Dimensions**:");
+  for (const [name, dimension] of Object.entries(analysis.semanticBreakdown.dimensions || {})) {
+    lines.push(
+      `  - ${name}: score=${dimension.score}, confidence=${dimension.confidence}`,
+    );
+    const citations = safeArray(dimension.citations)
+      .map((item) => `${item.sourceType}:${item.ref}`)
+      .slice(0, 2);
+    if (citations.length > 0) {
+      lines.push(`    - citations: ${citations.join(", ")}`);
+    }
+  }
+  if (safeArray(analysis.semanticBreakdown.keyFindings).length > 0) {
+    lines.push("- **Findings**:");
+    for (const finding of analysis.semanticBreakdown.keyFindings) {
+      lines.push(`  - ${finding}`);
+    }
+  }
+  if (safeArray(analysis.semanticBreakdown.riskFlags).length > 0) {
+    lines.push("- **Risk flags**:");
+    for (const flag of analysis.semanticBreakdown.riskFlags) {
+      lines.push(`  - ${flag}`);
+    }
   }
   lines.push("");
 
@@ -1012,6 +1278,61 @@ async function readEvidenceInput(inputPath) {
   );
 }
 
+async function readSemanticJudgeInput(inputPath) {
+  if (!inputPath) return null;
+  const raw = await readFile(path.resolve(inputPath), "utf8");
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Semantic judge input must be a JSON object.");
+  }
+  return parsed;
+}
+
+async function pathExists(inputPath) {
+  if (!inputPath) return false;
+  try {
+    await stat(path.resolve(inputPath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function semanticPayloadMatchesEvidence(payload, evidence, options = {}) {
+  if (!payload || typeof payload !== "object") return false;
+
+  const requireProjectMatch = Boolean(options.requireProjectMatch);
+  const evidenceProject = typeof evidence?.projectDir === "string" &&
+      evidence.projectDir.trim()
+    ? path.resolve(evidence.projectDir)
+    : null;
+  const payloadProject = typeof payload?.projectDir === "string" &&
+      payload.projectDir.trim()
+    ? path.resolve(payload.projectDir)
+    : null;
+
+  if (requireProjectMatch && evidenceProject && !payloadProject) {
+    return false;
+  }
+  if (evidenceProject && payloadProject && evidenceProject !== payloadProject) {
+    return false;
+  }
+
+  const evidenceCollectedAt = typeof evidence?.collectedAt === "string" &&
+      evidence.collectedAt.trim()
+    ? evidence.collectedAt.trim()
+    : null;
+  const payloadCollectedAt = typeof payload?.collectedAt === "string" &&
+      payload.collectedAt.trim()
+    ? payload.collectedAt.trim()
+    : null;
+  if (evidenceCollectedAt && payloadCollectedAt && evidenceCollectedAt !== payloadCollectedAt) {
+    return false;
+  }
+
+  return true;
+}
+
 async function main() {
   const args = parseArgs(process.argv);
   if (args.showHelp) {
@@ -1020,10 +1341,38 @@ async function main() {
   }
 
   const evidence = await readEvidenceInput(args.inputPath);
+  const explicitSemanticPath = args.semanticJsonPath;
+  const autoSemanticPath = process.env.AGENTGRADE_SEMANTIC_JSON_PATH ||
+    "/tmp/agentgrade-semantic.json";
+  const semanticInputPath = explicitSemanticPath ||
+    (await pathExists(autoSemanticPath) ? autoSemanticPath : null);
+
+  let semanticJudgeOutput = null;
+  if (semanticInputPath) {
+    try {
+      const parsed = await readSemanticJudgeInput(semanticInputPath);
+      if (!explicitSemanticPath) {
+        const autoPathIsDefault = autoSemanticPath === "/tmp/agentgrade-semantic.json";
+        const compatible = semanticPayloadMatchesEvidence(parsed, evidence, {
+          requireProjectMatch: autoPathIsDefault,
+        });
+        semanticJudgeOutput = compatible ? parsed : null;
+      } else {
+        semanticJudgeOutput = parsed;
+      }
+    } catch (err) {
+      if (explicitSemanticPath) throw err;
+      // Auto-discovered semantic payload should never block grading.
+      semanticJudgeOutput = null;
+    }
+  }
   const analysis = analyzeEvidence(evidence, {
     maxActions: args.maxActions,
     providerSourceUrl: args.providerSourceUrl,
     providerSourceDate: args.providerSourceDate,
+    semanticProvider: args.semanticProvider,
+    semanticConfidenceThreshold: args.semanticConfidenceThreshold,
+    semanticJudgeOutput,
   });
 
   if (args.format === "markdown") {

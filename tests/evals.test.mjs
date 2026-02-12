@@ -21,6 +21,7 @@ const FIXED_NOW = "2026-02-12T00:00:00.000Z";
 
 const IMPACT_RANK = { high: 3, medium: 2, low: 1 };
 const EFFORT_RANK = { low: 1, medium: 2, high: 3 };
+const SOURCE_RANK = { evidence_backed: 2, proactive_default: 1 };
 
 function round1(value) {
   return Math.round(value * 10) / 10;
@@ -49,6 +50,8 @@ function assertActionRanking(actions) {
   const sorted = [...actions].sort((a, b) => {
     const impactDelta = (IMPACT_RANK[b.impact] || 0) - (IMPACT_RANK[a.impact] || 0);
     if (impactDelta !== 0) return impactDelta;
+    const sourceDelta = (SOURCE_RANK[b.sourceType] || 0) - (SOURCE_RANK[a.sourceType] || 0);
+    if (sourceDelta !== 0) return sourceDelta;
     const effortDelta = (EFFORT_RANK[a.effort] || 9) - (EFFORT_RANK[b.effort] || 9);
     if (effortDelta !== 0) return effortDelta;
     if (b.confidence !== a.confidence) return b.confidence - a.confidence;
@@ -65,7 +68,10 @@ test("eval: grading math and analysis wiring remain valid", async () => {
 
   assert.equal(analysis.gradecard.letterGrade, "F");
   assert.ok(analysis.gradecard.numericScore < 40);
-  assert.ok(analysis.gradecard.numericScoreRaw >= analysis.gradecard.numericScore);
+  assert.ok(analysis.gradecard.numericScoreRaw >= analysis.gradecard.deterministicScore);
+  assert.equal(analysis.gradecard.numericScore, analysis.gradecard.fusedScore);
+  assert.ok(analysis.gradecard.semanticScore >= 0);
+  assert.ok(analysis.gradecard.semanticWeightApplied >= 0.1);
 
   const weighted = Object.values(analysis.gradecard.categoryBreakdown).reduce(
     (sum, bucket) => sum + bucket.score * bucket.weight,
@@ -98,6 +104,7 @@ test("eval: prompt recommendations are grounded, ranked, and constrained", async
   for (const action of analysis.topActions) {
     assert.match(action.id, /^[a-z0-9_]+$/);
     assert.ok(action.title.length > 0);
+    assert.match(action.sourceType, /^(evidence_backed|proactive_default)$/);
     assert.match(action.impact, /^(high|medium|low)$/);
     assert.match(action.effort, /^(low|medium|high)$/);
     assert.match(action.tokenImpact, /^(high|medium|low)$/);
@@ -127,6 +134,7 @@ test("eval: prompt guidance source availability changes confidence and source ou
 
   const markdownWithSource = formatAnalysisMarkdown(withSource);
   const markdownWithoutSource = formatAnalysisMarkdown(withoutSource);
+  assert.match(markdownWithSource, /## Semantic Breakdown/m);
   assert.match(markdownWithSource, /Provider guidance: https:\/\/help\.openai\.com\//);
   assert.match(markdownWithoutSource, /Provider guidance: unavailable/);
 });
