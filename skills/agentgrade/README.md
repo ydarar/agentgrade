@@ -1,82 +1,95 @@
 # Agentgrade Skill
 
-Open-standard workflow optimization skill using Claude and Codex transcript evidence with weighted A-F grading.
+Open-standard workflow optimization skill for Claude Code and Codex using transcript evidence and weighted A-F grading.
 
-Install/activation and end-user usage are documented in [`../../README.md`](../../README.md).
-This file focuses on skill internals and architecture.
+Install/activation and end-user usage are documented in [`../../README.md`](../../README.md). This file focuses on internals and reasoning.
 
-## Architecture
+For a top-down architecture writeup, see [`../../docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
 
-The skill uses a **6-step lean workflow** designed to minimize tool calls (~7 baseline):
+## Architecture overview
 
-1. **Collect evidence** (1 Bash call) — runs `bin/collect-evidence.mjs` to discover and parse all Claude/Codex transcripts for the project, detect stack/policy files, and compute rollup metrics. Outputs JSON to stdout.
-2. **Deterministic baseline** (1 Bash call) — runs `bin/analyze-evidence.mjs` on collector output for stable grade/diagnosis/action baseline.
-3. **Load references** (3 Read calls) — reads 3 consolidated reference files (grading rubric, MCP policy, prompt guidance).
-4. **Fetch provider prompt source** (1 WebFetch call, mandatory) — pulls live prompt best-practice guidance from OpenAI (Codex/OpenAI runtime) or Anthropic (Claude/Anthropic runtime).
-5. **Grade and recommend** (0 tool calls) — inline analysis using deterministic baseline + collected evidence + references, including a soft semantic alignment check against agent instruction files (`AGENTS.md`/`CLAUDE.md`) for workflow-orchestration intent (not exact phrase matching).
-6. **MCP lookup** (0-3 WebFetch, conditional) — only when a proven capability gap is identified.
+The skill uses a 6-step workflow designed to keep execution lean while preserving evidence quality.
 
-For deterministic local execution (MVP), the skill pack includes:
-- `bin/analyze-evidence.mjs` — deterministic scoring + diagnosis + action ranking from collector JSON.
-- `fixtures/replay/*.json` — replay fixtures and expected outputs for regression checks.
+1. Collect evidence (`bin/collect-evidence.mjs`)
+2. Run hybrid analysis baseline (`bin/analyze-evidence.mjs`)
+3. Load references (`references/*.md`)
+4. Fetch one live provider prompt-guidance source
+5. Generate grade, diagnoses, and top actions
+6. Run MCP lookup only when a proven capability gap exists
 
-### Collector script
+### Core modules
 
-The `bin/collect-evidence.mjs` script can be run standalone for debugging:
+- `bin/collect-evidence.mjs`
+  - Discovers and parses Claude/Codex transcript JSONL
+  - Extracts tool/error/retry/token/waste/safety signals
+  - Detects project context (stack, package manager, policy files)
+  - Computes trend rollups
+- `bin/analyze-evidence.mjs`
+  - Computes deterministic scores and confidence
+  - Applies semantic lane fusion (confidence-gated)
+  - Produces diagnoses, ranked actions, decision gateway, and validation plan
+- `bin/semantic-judge.mjs`
+  - Validates/normalizes embedded semantic payloads
+  - Provides safe heuristic fallback when embedded payloads are missing/invalid
 
-```bash
-# JSON output (default)
-node skills/agentgrade/bin/collect-evidence.mjs /path/to/project
+## Design reasoning
 
-# Human-readable markdown
-node skills/agentgrade/bin/collect-evidence.mjs --format=markdown /path/to/project
+### Why transcript-first
 
-# Limit to 3 sessions
-node skills/agentgrade/bin/collect-evidence.mjs --limit=3 /path/to/project
-```
+Transcript events are directly observable behavior. This reduces ambiguity compared with repo-only static analysis and supports trend tracking over time.
 
-It uses only Node.js stdlib (no dependencies) and handles:
-- Claude transcript discovery (`~/.claude/projects/`)
-- Codex transcript discovery (`~/.codex/sessions/`, `~/.codex/archived_sessions/`)
-- Stream-parsing JSONL files (memory-safe for large files)
-- Per-session metric extraction (tools, errors, retries, tokens, waste, scope/safety)
-- Project context detection (stack, package manager, policy files)
-- Rollup computation (medians, trends)
+### Why deterministic + semantic lanes
+
+Deterministic telemetry gives repeatable, testable baselines. Semantic interpretation captures intent quality and environment fit. The fusion model uses confidence gating so semantic signals cannot dominate when weak.
+
+### Why shortlist-first MCP
+
+Most repos need a small set of high-fit capabilities. Shortlist-first plus bounded fallback avoids expensive and noisy full-registry scans by default.
+
+### Why stdlib-only scripts
+
+Node stdlib-only execution lowers install friction and reduces dependency breakage in local environments where this skill is typically run.
+
+## Scoring model (v1.2.0)
+
+Deterministic categories:
+
+- reliability: 35%
+- efficiency: 25%
+- safety: 20%
+- scopeControl: 20%
+
+Notes:
+
+- Coverage penalties apply when session sample size is sparse.
+- Semantic fusion uses confidence-adjusted weighting.
+- Final `numericScore` maps to fused score.
+
+## Output surfaces
+
+- Analyzer output (`analyze-evidence.mjs`):
+  - structured JSON contract for deterministic/replay testing
+  - optional markdown format for human inspection
+- Skill-run report (from `SKILL.md` contract):
+  - concise executive brief format
+  - max 3 ranked actions
+  - explicit decision gate (plan now / execute now / recommendations only)
 
 ## Evidence model
 
-- Transcript-first across providers (latest 5 non-trivial sessions by default):
+- Latest 5 non-trivial sessions by default
+- Providers:
   - Claude: `~/.claude/projects/`
-  - Codex: `~/.codex/sessions/` and `~/.codex/archived_sessions/`
-- Project policy files (`CLAUDE.md`, `AGENTS.md`, etc.)
-- No required dependency on `.agentgrade/*` artifacts
-- MCP discovery uses shortlist-first lookup with bounded fallback (not full-registry crawl by default)
+  - Codex: `~/.codex/sessions/`, `~/.codex/archived_sessions/`
+- Project policy files (`AGENTS.md`, `CLAUDE.md`, etc.)
+- No hard dependency on `.agentgrade/*` artifacts
 
-## Output contract
+## What this is and is not
 
-The skill always includes:
+- Useful for: workflow quality trends in your own agent usage patterns.
+- Not designed for: external AI ecosystem/news trend monitoring.
 
-- `Evidence Snapshot`
-- `Top Actions (max 3)`
-- `Decision Needed` (choose plan, execute, or recommendations-only)
-- `Gradecard (A-F)`
-- `Instruction File Draft/Patch` (`CLAUDE.md` or `AGENTS.md`)
-- `MCP Recommendations` (or deferred)
-- `Validation Plan`
-- `Sources`
-
-Default mode is a single executive brief format (no long-form narrative unless explicitly requested), using plain-language sections:
-
-- `Agentgrade Executive Brief`
-- `Overall assessment`, `What is working`, `Primary issue`
-- `Top actions (ranked)`, `Expected result over next 3 sessions`
-- `MCP recommendation`, `Decision needed`, `Sources`
-
-Avoid bracketed machine labels and code-style field naming in final output.
-
-## Deterministic replay tests
-
-Replay tests validate that analyzer outputs stay stable for fixed evidence inputs.
+## Replay tests
 
 Run from repo root:
 
@@ -85,16 +98,20 @@ npm run test:replay
 ```
 
 This verifies:
-- gradecard stability (letter + numeric score + confidence)
-- diagnosis/action ID ordering stability
-- deterministic repeatability (same input -> same output)
+
+- gradecard stability
+- diagnosis/action ordering stability
+- deterministic repeatability
 - provider-source confidence behavior
+- embedded semantic payload acceptance and fallback safety
 
-## Files
+## File map
 
-- `SKILL.md`: skill workflow contract
-- `bin/collect-evidence.mjs`: transcript collector script
-- `bin/analyze-evidence.mjs`: deterministic analyzer script
-- `agents/openai.yaml`: skill metadata/prompt
-- `references/`: supporting policies/rubrics (3 consolidated files)
-- `fixtures/replay/`: deterministic replay evidence + expected outputs
+- `SKILL.md`: runtime workflow contract
+- `agents/openai.yaml`: agent metadata and default runtime instructions
+- `references/grading-and-analysis.md`: deterministic grading and evidence rubric
+- `references/prompt-guidance.md`: provider-to-source mapping policy
+- `references/mcp-policy.md`: capability-gap MCP policy
+- `references/semantic-rubric.md`: semantic lane rubric
+- `references/fusion-policy.md`: deterministic/semantic fusion policy
+- `fixtures/replay/*.json`: replay fixtures for regression tests

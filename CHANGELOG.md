@@ -14,12 +14,27 @@ Note: historical entries are reconstructed from commit history because git tags/
   - `skills/README.md` is focused on standalone copy-based distribution.
   - `skills/agentgrade/README.md` is focused on architecture/internals.
 - Updated `.gitignore` to ignore `/demos`.
-- Standardized agent output to a terminal-first compact report format with fixed labeled sections and key-value lines for scanability.
+- Standardized skill output to a single concise executive brief format with plain-language sections (no long-form narrative by default).
 - Added prompt/workflow best-practice alignment checks as a soft semantic assessment (`present|partial|missing`) for `AGENTS.md`/`CLAUDE.md` (not exact phrase matching).
+- Upgraded analyzer from deterministic-only grade output to hybrid scoring:
+  - deterministic lane (telemetry-derived)
+  - semantic lane (embedded runtime judge + heuristic fallback)
+  - confidence-gated fusion (`numericScore` now maps to fused score)
+- Added proactive environment-fit defaults merged into top action ranking, tagged with `sourceType` (`evidence_backed` or `proactive_default`).
+- Added analyzer CLI support for embedded semantic payloads:
+  - `--semantic-provider=embedded|heuristic`
+  - `--semantic-json-path=<path>`
+  - `--semantic-confidence-threshold=<0-1>`
+- Added semantic references and contracts:
+  - `skills/agentgrade/bin/semantic-judge.mjs`
+  - `skills/agentgrade/references/semantic-rubric.md`
+  - `skills/agentgrade/references/fusion-policy.md`
+- Expanded replay/eval coverage for embedded semantic payload acceptance and invalid-payload fallback safety.
+- Added dedicated top-down architecture and design reasoning documentation (`docs/ARCHITECTURE.md`).
+- Synced grading reference documentation with the implemented deterministic categories/weights and current metric model.
 
 ### Notes
 
-- No runtime behavior changes are included in this release.
 - Source commits: `3fe1461`, `c9f5f5e`, `5a33f23`.
 
 ## [1.1.0] - 2026-02-11

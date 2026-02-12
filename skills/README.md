@@ -4,12 +4,14 @@ This folder is a standalone distribution of reusable skills.
 Use it when copying skill files directly (without the npm installer).
 
 For canonical package install/activation and uninstall instructions, see [`../README.md`](../README.md).
+For architecture and design reasoning, see [`agentgrade/README.md`](agentgrade/README.md) and [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
 ## What is included
 
 - `agentgrade/SKILL.md`
 - `agentgrade/bin/collect-evidence.mjs`
 - `agentgrade/bin/analyze-evidence.mjs`
+- `agentgrade/bin/semantic-judge.mjs`
 - `agentgrade/agents/openai.yaml`
 - `agentgrade/references/*.md`
 - `agentgrade/fixtures/replay/*.json`

@@ -17,8 +17,17 @@ When you run `$agentgrade`, it is designed to produce:
 - executive-style ranked actions (max 3) to improve developer workflow
 - a clear decision prompt to choose plan, execute, or recommendations-only
 - A-F gradecard
+- hybrid confidence scoring (deterministic telemetry + semantic lane)
 - instruction improvements
 - MCP recommendations with shortlist-first lookup
+
+Semantic judging is runtime-native: the active Codex/Claude agent is the intended semantic judge, with safe automatic fallback. No separate LLM setup is required.
+
+## Scope
+
+`agentgrade` tracks workflow quality trends in your own agent sessions (retries, failures, token usage, safety signals) and suggests concrete improvements.
+
+It does not attempt to be an external AI-news or model-release tracker.
 
 ## Quick start
 
@@ -59,6 +68,7 @@ The installer copies:
 - `skills/agentgrade/SKILL.md`
 - `skills/agentgrade/bin/collect-evidence.mjs`
 - `skills/agentgrade/bin/analyze-evidence.mjs`
+- `skills/agentgrade/bin/semantic-judge.mjs`
 - `skills/agentgrade/agents/openai.yaml`
 - `skills/agentgrade/references/*`
 
@@ -73,4 +83,5 @@ No environment variables are required for normal install/uninstall.
 
 - `skills/README.md`: standalone `skills/` pack usage (manual copy/install distribution).
 - `skills/agentgrade/README.md`: architecture and internals for the `agentgrade` skill.
+- `docs/ARCHITECTURE.md`: top-down architecture, design reasoning, tradeoffs, and extension points.
 - `CHANGELOG.md`: release notes by version.

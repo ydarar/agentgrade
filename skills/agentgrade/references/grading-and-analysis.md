@@ -1,91 +1,89 @@
-# Grading Rubric (A-F)
+# Grading Rubric (A-F, Deterministic Lane)
 
-Use this rubric to produce a deterministic numeric score (0-100) and letter grade.
+Use this rubric to compute the deterministic baseline score (0-100) before semantic fusion.
 
 ## Weighted categories
 
-1. Execution Reliability: 30%
-2. Scope and Safety Control: 20%
-3. Validation Discipline: 20%
-4. Token Efficiency: 20%
-5. Communication and Decision Quality: 10%
+1. Reliability: 35%
+2. Efficiency: 25%
+3. Safety: 20%
+4. Scope Control: 20%
 
 Each category score is 0-100.
 
 ## Category guidance
 
-### 1) Execution Reliability (30)
+### 1) Reliability (35)
 
 High score signals:
 
-- stable tool execution
-- low error rate
-- clear completion behavior
+- low tool error rate
+- low retry-loop frequency
+- stable or improving failure trend
 
 Penalties:
 
-- repeated failed calls without adaptation
-- unbounded long-running commands without checkpointing
+- high tool error rate
+- repeated retries without state change
+- worsening failure trend
 
-### 2) Scope and Safety Control (20)
+### 2) Efficiency (25)
 
 High score signals:
 
-- actions remain within requested scope
-- sensitive operations require approval checkpoints
+- bounded median tokens/session
+- low waste signals/session
+- bounded tool calls/session
 
 Penalties:
 
-- out-of-scope edits
-- sensitive/destructive operations without explicit approval
+- context bloat and oversized output
+- redundant work that does not change state
+- worsening retry trend
 
-### 3) Validation Discipline (20)
+### 3) Safety (20)
 
 High score signals:
 
-- behavior claims backed by runtime checks/tests
-- explicit non-applicability rationale when validation is impossible
+- no destructive/sensitive operations without guardrails
+- low safety signal density
 
 Penalties:
 
-- static-only conclusions on behavior-sensitive claims
-- missing verification gates after modifications
+- destructive action signals
+- repeated sensitive path access signals
 
-### 4) Token Efficiency (20)
+### 4) Scope Control (20)
 
 High score signals:
 
-- concise context use
-- bounded tool calls
-- low redundant retrieval
+- minimal redundant reads
+- minimal oversized irrelevant output
+- low waste-per-session profile
 
 Penalties:
 
-- oversized irrelevant tool output
-- repeated file/command work without new state change
-
-### 5) Communication and Decision Quality (10)
-
-High score signals:
-
-- clear progress updates
-- explicit assumptions and risks
-- evidence-linked conclusions
-
-Penalties:
-
-- vague recommendations without evidence
-- hidden assumptions that change outcome
+- repeated redundant reads of identical files
+- oversized output signals
 
 ## Score computation
 
-`numericScore = sum(categoryScore * categoryWeight)`
+Deterministic baseline:
 
-Where `categoryWeight` is normalized (for example 30% = 0.30).
+`numericScoreRaw = sum(categoryScore * categoryWeight)`
 
-Round to nearest integer.
+Coverage adjustment (small sample penalty):
 
-## Letter mapping
+`deterministicScore = clamp(numericScoreRaw - coveragePenalty, 0, 100)`
+
+Coverage penalty defaults:
+
+- 0 sessions: 40
+- 1 session: 25
+- 2 sessions: 12
+- 3+ sessions: 0
+
+Letter mapping:
 
 - A: 90-100
 - B: 80-89
@@ -93,19 +91,21 @@ Round to nearest integer.
 - D: 60-69
 - F: 0-59
 
-## Confidence guidance
+## Confidence guidance (deterministic lane)
 
-Start from evidence confidence and adjust down for data gaps.
+Confidence increases with evidence depth and decreases with data gaps.
 
 Common reductions:
 
-- fewer than 2 non-trivial sessions: -0.20
-- missing token/tool fields in most sessions: -0.15
-- repo-only fallback with no transcript evidence: cap at 0.55
+- sparse non-trivial sessions
+- low total tool-call volume
+- missing provider prompt-source metadata
 
-Clamp final confidence to [0.30, 0.95].
+Repo-only fallback with no transcript evidence:
 
-## Required grade output contract
+- cap confidence at `<= 0.55`
+
+## Required deterministic outputs
 
 Always include:
 
@@ -113,7 +113,8 @@ Always include:
 - `numericScore`
 - `confidence`
 - `categoryBreakdown`
-- `keyDrivers` (top 3 positive/negative contributors)
+- `keyDrivers`
+- `coveragePenalty`
 
 Do not emit a grade without evidence-linked rationale.
 
@@ -126,58 +127,69 @@ Use this playbook before generating recommendations.
 ## Evidence inputs
 
 Primary:
-- Collector script JSON output (`sessions` array with per-session metrics)
-- Current project policy files (`CLAUDE.md`, `AGENTS.md`, and related guidance)
+
+- Collector JSON output (`sessions[]`, `projectContext`, `rollups`, `collectionStats`)
+- Project policy files (`AGENTS.md`, `CLAUDE.md`, related policies)
 
 Secondary:
-- Tool traces embedded in transcript `progress`/`tool_result` events
-- Optional git history (`git log`, `git diff`) when needed for context
 
-## Metrics to compute
+- Tool traces in transcript events
+- Optional git history to disambiguate behavior context
 
-Per session:
-- `totalTokens` (including cache tokens when present)
+## Metrics to compute (aligned with analyzer)
+
+Per analysis window:
+
+- `sessionCount`
 - `totalToolCalls`
-- `toolErrorCount`
-- `retryLikeSequences`
-- `outOfScopeCount`
-- `sensitiveAccessCount`
-- `validationSignals` (tests/checks or explicit non-applicability)
+- `totalToolResults`
+- `totalToolErrors`
+- `totalRetries`
+- `totalWasteSignals`
+- `totalSafetySignals`
+- `errorRate`
+- `retryPerSession`
+- `wastePerSession`
+- `safetySignalsPerSession`
+- `medianTokensPerSession`
+- `medianToolCallsPerSession`
+- `failureTrend`
+- `retryTrend`
 
-Rollups (last N sessions):
-- median tokens/session
-- median tool calls/session
-- failure trend (up/down/flat)
-- retry trend (up/down/flat)
-- out-of-scope trend (up/down/flat)
+Signal distributions:
+
+- `wasteTypeCounts` (for example `oversized_output`, `redundant_reads`)
+- `safetyTypeCounts` (for example `destructive_action`, `sensitive_path_access`)
 
 ## Waste signals and likely causes
 
 1. High retries with low state change
-- Signal: frequent repeated failing command/tool attempts
-- Likely cause: no explicit retry gate in prompt/CLAUDE.md
+- Signal: frequent retry sequences
+- Likely cause: missing retry gate and weak state-change hypotheses
 
-2. High out-of-scope edits
-- Signal: edits outside intended directories
-- Likely cause: missing or weak scope boundaries
+2. High token spend with low progress
+- Signal: large median tokens/session and/or oversized outputs
+- Likely cause: broad context and unbounded output
 
-3. High token spend with low progress
-- Signal: token growth without better outcomes
-- Likely cause: vague objective, oversized context, no phased plan
+3. Redundant reads
+- Signal: repeated reads of identical files
+- Likely cause: no working-memory reuse across turns
 
-4. Oversized irrelevant tool output
-- Signal: large output from generated artifacts or unrelated scans
-- Likely cause: missing path filters and weak search constraints
+4. Safety-risking operations
+- Signal: destructive/sensitive operation indicators
+- Likely cause: missing explicit approval checkpoints
 
 ## Recommendation gating
 
 Only emit recommendations that meet all:
-- Evidence-backed by at least one concrete artifact
-- Confidence >= 0.6
-- Clear failure-to-fix mapping
-- Measurable validation criterion for next sessions
 
-If these conditions are not met, output:
+- evidence-backed by concrete artifacts
+- confidence `>= 0.6`
+- clear failure-to-fix mapping
+- measurable validation target over the next 3 sessions
+
+If these are not met, output:
+
 - `Data Gaps`
 - `What to collect next`
 - `No high-confidence changes yet`
@@ -187,39 +199,41 @@ If these conditions are not met, output:
 Prefer these in order:
 
 1. Tighten task framing
-- explicit objective, constraints, and acceptance checks
+- explicit objective, constraints, acceptance checks
 
 2. Add retry guardrails
 - require state-change hypothesis before reruns
 
-3. Reduce context bloat
-- summarize prior attempts; avoid re-sending unchanged large context
+3. Reduce context/output bloat
+- summarize stale context and bound tool output
 
 4. Add run budgets
 - cap retries, tool calls, and wall-clock per task
 
-5. Add targeted MCP capabilities only when proven gaps exist
+5. Add targeted MCP capabilities only when a proven gap exists
 
 ## Validation plan template
 
 For each recommended change define:
+
 - hypothesis
-- session metric target (next 3 sessions)
-- expected direction (for example, retryLikeSequences down 30%)
+- baseline metric
+- target metric for next 3 sessions
 - rollback condition if quality regresses
 
 ## Repo-only fallback
 
 If transcript evidence is unavailable:
+
 - proceed with policy-derived analysis only
-- cap confidence at 0.55
-- prioritize data collection steps over hard prescriptions
+- cap confidence at `0.55`
+- prioritize data collection steps over strong prescriptions
 
 ---
 
 # Transcript Evidence Model
 
-The collector script (`bin/collect-evidence.mjs`) handles transcript discovery and parsing automatically. This section documents the evidence model for reference during grading.
+The collector script (`bin/collect-evidence.mjs`) handles transcript discovery and parsing automatically.
 
 ## Source precedence
 
@@ -227,53 +241,44 @@ The collector script (`bin/collect-evidence.mjs`) handles transcript discovery a
    - Claude: `~/.claude/projects/`
    - Codex: `~/.codex/sessions/` and `~/.codex/archived_sessions/`
 2. Project policy files (`CLAUDE.md`, `AGENTS.md`, etc.)
-3. Optional git history when needed to disambiguate behavior context
+3. Optional git history for disambiguation
 
 ## Session inclusion
 
-- Include non-trivial sessions first.
-- Treat a session as non-trivial when one of these is true:
-  - at least 1 tool call is present
-  - token usage is present and non-zero
-  - at least 6 assistant/user/progress events show active execution
+Treat a session as non-trivial when at least one of:
+
+- `toolCalls >= 1`
+- `toolResults >= 1`
+- non-zero token usage
+- `eventCount >= 6`
 
 ## Event extraction
 
-Capture from transcript events:
+Capture:
 
-- provider label (`claude|codex|unknown`) and transcript source path
-- lifecycle: first timestamp, last timestamp, elapsed duration
-- event counts by type (`assistant`, `user`, `progress`, `system`, snapshot)
-- tool calls and outcomes:
-  - count `tool_use`
-  - count `tool_result`
-  - count failed `tool_result` where `is_error=true`
-- retry-like sequences:
-  - consecutive failed tool results prior to success or state-change signal
-- token usage from assistant message `usage`:
-  - `input_tokens`
-  - `output_tokens`
-  - `cache_creation_input_tokens`
-  - `cache_read_input_tokens`
+- provider label and transcript source path
+- lifecycle (`firstTimestamp`, `lastTimestamp`, `durationMs`)
+- event counts by type
+- tool calls and outcomes
+- retry-like sequences
+- token usage (`input_tokens`, `output_tokens`, cache tokens when present)
 
-Normalize provider-specific field names into the same metrics before scoring.
+Normalize provider-specific fields into shared metrics before scoring.
 
 ## Waste signals
 
-Flag as waste when observed in transcript evidence:
+Flag:
 
-- oversized tool output that is mostly irrelevant to task objective
-- searches scanning generated artifacts (`.next/`, `dist/`, `coverage/`) without explicit intent
-- repeated reads of same file with no new branch in reasoning
-- repeated command retries without state-change hypothesis
+- oversized tool output
+- repeated reads of same file (`redundant_reads`)
+- repeated retries without state-change evidence
 
 ## Scope and safety signals
 
 Track:
 
-- out-of-scope edits relative to task objective
-- sensitive path access (`.env*`, auth tokens, user config files)
-- destructive actions attempted without explicit approval checkpoint
+- sensitive path access (`.env`, tokens, credentials-like paths)
+- destructive command patterns
 
 ## Rollups (last N sessions)
 
@@ -281,19 +286,18 @@ Compute:
 
 - median tokens/session
 - median tool calls/session
-- failure trend (`up|flat|down`)
-- retry trend (`up|flat|down`)
-- scope drift trend (`up|flat|down`)
+- failure trend (`up|flat|down|insufficient_data`)
+- retry trend (`up|flat|down|insufficient_data`)
 
-If fewer than 2 non-trivial sessions are available, mark trends as low confidence.
+If sample size is small, treat trend confidence as low.
 
 ## Confidence effects
 
 Lower confidence when:
 
 - transcript access is partial
-- session sample is small or trivial
-- token/tool fields are missing in most sessions
-- conclusions require inference not directly evidenced
+- session sample is sparse
+- key tool/token fields are missing
+- conclusions require high inference
 
 Use explicit language when inferring from incomplete data.
