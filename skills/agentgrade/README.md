@@ -2,16 +2,8 @@
 
 Open-standard workflow optimization skill using Claude and Codex transcript evidence with weighted A-F grading.
 
-## Use
-
-1. Install the skill via the npm package:
-
-```bash
-npx agentgrade install
-```
-
-2. Open Claude Code or Codex in your repository.
-3. Invoke `$agentgrade` in chat.
+Install/activation and end-user usage are documented in [`../../README.md`](../../README.md).
+This file focuses on skill internals and architecture.
 
 ## Architecture
 

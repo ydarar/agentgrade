@@ -1,23 +1,18 @@
 # Agentgrade Skills Pack
 
 This folder is a standalone distribution of reusable skills.
-It is designed to be copied into a Codex or Claude Code skills directory.
+Use it when copying skill files directly (without the npm installer).
 
-## Easiest install (recommended)
-
-```bash
-npx agentgrade install
-```
+For canonical package install/activation and uninstall instructions, see [`../README.md`](../README.md).
 
 ## What is included
 
-- `agentgrade/`
-  - `SKILL.md`
-  - `bin/collect-evidence.mjs`
-  - `agents/openai.yaml`
-  - `references/*.md`
+- `agentgrade/SKILL.md`
+- `agentgrade/bin/collect-evidence.mjs`
+- `agentgrade/agents/openai.yaml`
+- `agentgrade/references/*.md`
 
-## Manual install (macOS/Linux)
+## Standalone manual install (macOS/Linux)
 
 ```bash
 mkdir -p "$HOME/.codex/skills" "$HOME/.claude/skills"
@@ -26,7 +21,7 @@ cp -R ./skills/agentgrade "$HOME/.codex/skills/"
 cp -R ./skills/agentgrade "$HOME/.claude/skills/"
 ```
 
-## Manual install (Windows PowerShell)
+## Standalone manual install (Windows PowerShell)
 
 ```powershell
 $codexHome = Join-Path $HOME ".codex"
@@ -39,23 +34,9 @@ Copy-Item -Recurse -Force ".\\skills\\agentgrade" (Join-Path $codexHome "skills\
 Copy-Item -Recurse -Force ".\\skills\\agentgrade" (Join-Path $claudeHome "skills\\agentgrade")
 ```
 
-## Verify install
+After copy-based install, restart Claude Code or Codex and invoke `$agentgrade`.
 
-1. Start a Claude Code or Codex session in any repo.
-2. Invoke `$agentgrade`.
-3. Confirm the output includes `Gradecard (A-F)`.
-
-## Runtime expectations
-
-- Transcript-first evidence from:
-  - Claude: `~/.claude/projects/`
-  - Codex: `~/.codex/sessions/` and `~/.codex/archived_sessions/`
-- No required dependency on `.agentgrade/*` artifacts.
-- Default transcript window: latest 5 non-trivial sessions.
-- MCP lookup is shortlist-first with bounded fallback (no full registry crawl by default).
-- Repo-only fallback when transcripts are unavailable (confidence capped).
-
-## Publishing guidance
+## Publishing notes
 
 - Publish only this `skills/` folder as a tarball/zip/Git repo subtree.
 - Keep relative paths intact:
@@ -64,17 +45,4 @@ Copy-Item -Recurse -Force ".\\skills\\agentgrade" (Join-Path $claudeHome "skills
   - `agentgrade/references/*`
 - Include `skills/LICENSE` in the published package.
 
-## Uninstall
-
-Recommended:
-
-```bash
-npx agentgrade uninstall
-```
-
-Manual (any platform): remove `<HOME>/.codex/skills/agentgrade` or `<HOME>/.claude/skills/agentgrade`.
-
-## Versioning
-
-This pack follows the parent project release cadence.
-If you publish independently, tag versions explicitly (for example `skills-v1.0.0`).
+To remove manual installs, delete `<HOME>/.codex/skills/agentgrade` and/or `<HOME>/.claude/skills/agentgrade`.

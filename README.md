@@ -21,16 +21,25 @@ When you run `$agentgrade`, it is designed to produce:
 
 ## Quick start
 
-Install:
+Install and activate the skill (recommended):
 
 ```bash
-npx agentgrade
+npx agentgrade install
 ```
+
+If you already ran `npm install agentgrade` (or `pnpm add agentgrade` / `yarn add agentgrade`), still run:
+
+```bash
+npx agentgrade install
+```
+
+`npm install` only adds the package to `node_modules`. The `install` command is what copies the skill into your local Claude/Codex skills directories.
 
 Use the skill:
 
-1. Open Claude Code or Codex in a repository.
-2. Run this in chat:
+1. Restart Claude Code or Codex if it was already running.
+2. Open Claude Code or Codex in a repository.
+3. Run this in chat:
 
 ```text
 $agentgrade
@@ -57,3 +66,8 @@ into:
 - `~/.claude/skills/agentgrade`
 
 No environment variables are required for normal install/uninstall.
+
+## Additional docs
+
+- `skills/README.md`: standalone `skills/` pack usage (manual copy/install distribution).
+- `skills/agentgrade/README.md`: architecture and internals for the `agentgrade` skill.
